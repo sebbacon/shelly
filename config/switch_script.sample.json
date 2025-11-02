@@ -1,0 +1,15 @@
+{
+  "sensorId": "3030f9e70704",
+  "switchId": 0,
+  "minTemp": 18.0,
+  "maxTemp": 21.5,
+  "startHour": 7,
+  "endHour": 22,
+  "checkInterval": 5,
+  "deviceHost": "192.168.1.132",
+  "deviceScriptId": 1,
+  "deviceScriptName": "Heating Controller",
+  "deviceUseTLS": false,
+  "enableDebugWebsocket": true,
+  "runOnBoot": true
+}

@@ -1,0 +1,13 @@
+{
+  "name": "shelly-scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "^9.13.0",
+    "eslint": "^9.13.0"
+  },
+  "scripts": {
+    "lint": "eslint switch_script.js"
+  }
+}
