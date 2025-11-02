@@ -25,3 +25,12 @@ upload: build
 
 logs *args:
 	set -a && . .env && set +a && . .venv/bin/activate && python tools/tail_debug_logs.py {{args}}
+
+status:
+	set -a && . .env && set +a && . .venv/bin/activate && python tools/device_script.py status
+
+restart:
+	set -a && . .env && set +a && . .venv/bin/activate && python tools/device_script.py restart
+
+log-ping:
+	set -a && . .env && set +a && . .venv/bin/activate && python tools/device_script.py log-ping

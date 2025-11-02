@@ -29,6 +29,9 @@ Project tasks live in `justfile`:
 - `just build` – render `switch_script.js` with values from `.env` and `config/switch_script.json`, writing the upload-ready script to `build/scripts/switch_script.js`.
 - `just check` – run `ruff` on the Python tooling and ESLint (with mocked Shelly globals) on the switch script template.
 - `just upload` – run the build and push the rendered script to the configured Shelly device via `Script.PutCode`, restart it, and (optionally) enable websocket debug logs.
+- `just status` – print `Script.List`, `Script.GetStatus`, and a code snippet so you can confirm the slot and detect unrendered placeholders.
+- `just restart` – stop/start the configured script slot.
+- `just log-ping` – fire a one-off `Script.Eval` that prints a marker line to the debug log.
 - `just logs` – open a websocket stream to the device’s `/debug/log` endpoint so you can watch `print` statements in real time.
 
 ## Switch Script Build Pipeline
@@ -58,6 +61,8 @@ just logs -- --lines 20
 ```
 
 Streams JSON log lines from `ws://<device>/debug/log`, formatting timestamps and levels. Omit `--lines` to tail indefinitely; pass `--raw` for the unparsed payload. Ensure websocket debug logging is enabled first (upload does this automatically when `enableDebugWebsocket` is `true`).
+
+Use `just status` to sanity-check the configured script slot (it prints `Script.List`, `Script.GetStatus`, and the first chunk of code), `just restart` to bounce the slot if it wedges, and `just log-ping` to emit a one-off `print()` so you can verify the log pipeline end-to-end.
 
 ## Testing Philosophy
 

@@ -110,7 +110,11 @@ def tail_logs(
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
-    ws_app.run_forever(sslopt=sslopt)
+    try:
+        ws_app.run_forever(sslopt=sslopt)
+    except KeyboardInterrupt:
+        ws_app.close()
+        raise
 
 
 def main() -> None:
@@ -132,15 +136,18 @@ def main() -> None:
     username = env_default("SHELLY_DEVICE_USERNAME", config.get("deviceUsername"))
     password = env_default("SHELLY_DEVICE_PASSWORD", config.get("devicePassword"))
 
-    tail_logs(
-        host,
-        use_tls=use_tls,
-        username=username,
-        password=password,
-        lines=args.lines,
-        raw=args.raw,
-        skip_tls_verify=args.skip_tls_verify,
-    )
+    try:
+        tail_logs(
+            host,
+            use_tls=use_tls,
+            username=username,
+            password=password,
+            lines=args.lines,
+            raw=args.raw,
+            skip_tls_verify=args.skip_tls_verify,
+        )
+    except KeyboardInterrupt:  # pragma: no cover - interactive path
+        print("Interrupted log stream.", file=sys.stderr)
 
 
 if __name__ == "__main__":

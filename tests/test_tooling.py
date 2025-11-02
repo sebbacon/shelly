@@ -1,7 +1,10 @@
+import argparse
 import json
 
 import tools.upload_switch_script as upload
 import tools.tail_debug_logs as logtail
+import tools.device_script as device_script
+from tools.render_switch_script import escape_js
 
 
 class FakeResponse:
@@ -30,6 +33,7 @@ class FakeSession:
 
 
 def test_upload_switch_script(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("SHELLY_DEVICE_HOST", raising=False)
     config_path = tmp_path / "cfg.json"
     config_path.write_text(
         json.dumps(
@@ -120,3 +124,114 @@ def test_tail_logs_formats(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Connected to debug log" in out
     assert "[INF]" in out
+
+
+def test_tail_logs_keyboard_interrupt(monkeypatch):
+    class DummyWS:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run_forever(self, sslopt=None):
+            raise KeyboardInterrupt
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(logtail.websocket, "WebSocketApp", lambda *a, **k: DummyWS())
+
+    try:
+        logtail.tail_logs(
+            host="device.local",
+            use_tls=False,
+            username=None,
+            password=None,
+            lines=None,
+            raw=False,
+            skip_tls_verify=False,
+        )
+    except KeyboardInterrupt:
+        pass
+
+
+def test_device_status(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("SHELLY_DEVICE_HOST", raising=False)
+    config_path = tmp_path / "cfg.json"
+    config_path.write_text(
+        json.dumps({"deviceHost": "device.local", "deviceScriptId": 5}),
+        encoding="utf-8",
+    )
+
+    class DummySession:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, json, timeout):
+            self.calls.append(json["method"])
+            if json["method"] == "Script.List":
+                return FakeResponse({"scripts": [{"id": 5, "name": "MyScript", "enable": True}]})
+            if json["method"] == "Script.GetStatus":
+                return FakeResponse({"running": True})
+            if json["method"] == "Script.GetCode":
+                return FakeResponse({"data": "print('hello')"})
+            return FakeResponse()
+
+    monkeypatch.setattr(device_script, "build_session", lambda host, username=None, password=None: DummySession())
+    monkeypatch.setattr(device_script, "load_config", lambda path: json.loads(config_path.read_text()))
+
+    args = argparse.Namespace(
+        config=config_path,
+        host=None,
+        script_id=None,
+    )
+    device_script.status_command(args)
+    out = capsys.readouterr().out
+    assert "Device: device.local" in out
+    assert "MyScript" in out
+
+
+def test_device_restart(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("SHELLY_DEVICE_HOST", raising=False)
+    config_path = tmp_path / "cfg.json"
+    config_path.write_text(json.dumps({"deviceHost": "h", "deviceScriptId": 2}), encoding="utf-8")
+
+    class RestartSession(FakeSession):
+        def post(self, url, json, timeout):
+            self.posts.append(json["method"])
+            return FakeResponse()
+
+    session = RestartSession()
+    monkeypatch.setattr(device_script, "build_session", lambda host, username=None, password=None: session)
+    monkeypatch.setattr(device_script, "load_config", lambda path: json.loads(config_path.read_text()))
+
+    args = argparse.Namespace(config=config_path, host=None, script_id=None)
+    device_script.restart_command(args)
+    assert session.posts[0] == "Script.Stop"
+    assert session.posts[1] == "Script.Start"
+
+
+def test_device_log_ping(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("SHELLY_DEVICE_HOST", raising=False)
+    config_path = tmp_path / "cfg.json"
+    config_path.write_text(json.dumps({"deviceHost": "h", "deviceScriptId": 2}), encoding="utf-8")
+
+    class PingSession(FakeSession):
+        def post(self, url, json, timeout):
+            self.posts.append(json["method"])
+            return FakeResponse()
+
+    session = PingSession()
+    monkeypatch.setattr(device_script, "build_session", lambda host, username=None, password=None: session)
+    monkeypatch.setattr(device_script, "load_config", lambda path: json.loads(config_path.read_text()))
+
+    args = argparse.Namespace(config=config_path, host=None, script_id=None)
+    device_script.log_ping_command(args)
+    assert session.posts[-1] == "Script.Eval"
+
+
+def test_escape_js_handles_newlines():
+    raw = 'line1\nline2\r\n"quote" \\'
+    escaped = escape_js(raw)
+    assert "\n" not in escaped
+    assert "\\n" in escaped
+    assert "\\r" in escaped
+    assert escaped.endswith("\\\\")

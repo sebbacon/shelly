@@ -29,7 +29,12 @@ NUMERIC_PLACEHOLDERS = {
 
 
 def escape_js(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("\"", "\\\"")
+    return (
+        value.replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
 
 
 def load_config(path: Path) -> dict:
