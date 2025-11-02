@@ -68,7 +68,15 @@ function handleResponse(result, code, body) {
     print("Got switch status:", JSON.stringify(switchStatus));
     let isOn = !!(switchStatus && switchStatus.output);
 
-    if (temp <= config.minTemp && !isOn && isWithinActiveHours()) {
+    let activeHours = isWithinActiveHours();
+
+    if (!activeHours && isOn) {
+      print("Outside active hours, turning switch OFF");
+      Shelly.call("Switch.Set", { id: config.switchId, on: false });
+      return;
+    }
+
+    if (temp <= config.minTemp && !isOn && activeHours) {
       print("Turning switch ON");
       Shelly.call("Switch.Set", { id: config.switchId, on: true });
     } else if (temp >= config.maxTemp && isOn) {
