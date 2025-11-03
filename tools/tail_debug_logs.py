@@ -111,7 +111,7 @@ def tail_logs(
     signal.signal(signal.SIGTERM, _stop)
 
     try:
-        ws_app.run_forever(sslopt=sslopt)
+        ws_app.run_forever(sslopt=sslopt, ping_timeout=1)
     except KeyboardInterrupt:
         ws_app.close()
         raise
