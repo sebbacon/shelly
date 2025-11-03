@@ -25,7 +25,7 @@ function isWithinActiveHours() {
 function handleResponse(result, code, body) {
   // log everything so we can see the real shape of the callback
   try {
-    print("CALLBACK ARGS:", JSON.stringify({ result, code, body }));
+    print("CALLBACK ARGS:", JSON.stringify({ result: result, code: code, body: body }));
   } catch (e) {
     print("CALLBACK ARGS (non-serialisable)", result, code, body, e);
   }
