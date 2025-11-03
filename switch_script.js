@@ -35,7 +35,17 @@ function handleResponse(result, code, body) {
   print("Raw response text:", text);
 
   try {
-    let rpc = (typeof text === "string") ? JSON.parse(text) : text;
+    let rpc;
+    if (typeof text === "string") {
+      try {
+        rpc = JSON.parse(text);
+      } catch (parseError) {
+        print("Failed to parse cloud response", parseError);
+        return;
+      }
+    } else {
+      rpc = text;
+    }
     if (!rpc) {
       print("Empty/invalid rpc");
       return;
@@ -99,4 +109,5 @@ function checkTemperature() {
 
 print("Starting cloud-based temperature check...");
 print("Config:", JSON.stringify(config));
+checkTemperature();
 Timer.set(config.checkInterval * 1000 * 60, true, checkTemperature);

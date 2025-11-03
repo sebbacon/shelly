@@ -97,7 +97,7 @@ def test_tail_logs_formats(monkeypatch, capsys):
             self._on_open = on_open
             self._closed = False
 
-        def run_forever(self, sslopt=None):
+        def run_forever(self, sslopt=None, **kwargs):
             if self._on_open:
                 self._on_open(self)
             for message in messages:
@@ -131,7 +131,7 @@ def test_tail_logs_keyboard_interrupt(monkeypatch):
         def __init__(self, *args, **kwargs):
             pass
 
-        def run_forever(self, sslopt=None):
+        def run_forever(self, sslopt=None, **kwargs):
             raise KeyboardInterrupt
 
         def close(self):
