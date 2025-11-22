@@ -1,6 +1,6 @@
 # Shelly Automation Toolkit
 
-This repository captures tooling for interacting with Shelly devices. The first feature is a documentation scraper that mirrors the Shelly Gen 2 API reference into Markdown for quick, offline consultation.
+This repository captures tooling for interacting with Shelly devices. It includes a documentation scraper that mirrors the Shelly Gen 2 API reference into Markdown for quick, offline consultation.
 
 ## Getting Started
 
