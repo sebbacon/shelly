@@ -45,6 +45,8 @@ Settings (which sensor and switch, temperatures, hours, timer, distrust limit) a
 
 Sign-in is one shared password at `/login`, remembered for a year. Scripts can send it with HTTP Basic auth.
 
+Both secrets are in the macOS Keychain, as with `energy`: the site password under `home-dashboard-password` and the device token under `home-device-token` (`security find-generic-password -s home-dashboard-password -w`). The Worker secrets `DASHBOARD_PASSWORD` and `DEVICE_TOKEN` were set from them; changing the password signs everyone out, and changing the token means reconnecting every device.
+
 ### Using the data from other apps
 
 - `GET /api/readings?device=<id>&metric=<name>&from=<UTC time>[&to=<UTC time>]` returns `{"readings": [[at, value], …]}`. It accepts `Authorization: Bearer <API_TOKEN>` (a Worker secret that opens nothing else), so another Worker such as `energy` can fetch, say, the boiler's `output` or `energy`.
@@ -67,7 +69,7 @@ just check              # tests, typecheck and a dry-run deploy
 
 ## Setting it up
 
-None of this has been done yet.
+This was done on 11 December 2026; the steps are kept for rebuilding it or adding a device.
 
 1. The database `home` exists and its id is in `wrangler.jsonc`. Wrangler sees two Cloudflare accounts, so set `CLOUDFLARE_ACCOUNT_ID` (the account that holds `energy` and `family`) when running it by hand.
 2. Set the Worker secrets, each with `npx wrangler secret put <NAME>`: `DASHBOARD_PASSWORD`, `DEVICE_TOKEN` (long and random; it is in the address each device is given) and optionally `API_TOKEN`. The Worker refuses every request while either of the first two is missing.
@@ -80,11 +82,7 @@ None of this has been done yet.
    This sets the device's outbound websocket and restarts it. `--stop-script` stops the old "Heating Controller" script and turns off its run-on-startup, so it cannot fight the Worker; the script stays on the device.
 5. On the Settings page choose the sensor and the switch. The thermostat starts at once.
 
-Things to check on the first evening, because they depend on the real devices:
-
-- The switch (firmware 1.1.99) connects with its built-in certificate bundle. If it does not appear, update its firmware.
-- With the heating on, the switch's status shows a running timer that restarts every 5 minutes, and the boiler goes off about 15 minutes after you unplug the router.
-- How often the H&T reports when the temperature is steady. If it is quiet for longer than the "distrust" limit (3 hours to start with), heating stops until it next reports; raise the limit to suit.
+Checked on the real devices: the switch (firmware 1.1.99) connects with its built-in certificate bundle, and each renewed "on" restarts its 15-minute timer. Still to watch: how often the H&T reports when the temperature is steady. If it is quiet for longer than the "distrust" limit (3 hours to start with), heating stops until it next reports; raise the limit to suit.
 
 Shelly's cloud can then be turned off in each device's settings, or left on so the Shelly app still works; the site does not use it. `SHELLY_CLOUD_SERVER` and `SHELLY_CLOUD_AUTH_KEY` in `.env` are no longer read.
 

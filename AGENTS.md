@@ -32,6 +32,8 @@ It's for managing home automation with the shelly ecosystem, without Shelly's cl
 - `worker/` (TypeScript), `web/` (plain HTML pages with an inline script) and `migrations/` (D1) are the site. The thermostat runs in the Worker; there is no script on any device.
 - `just dev` serves it locally at `http://127.0.0.1:8787` with secrets from `.env`; `just smoke` then runs pretend devices through the whole flow. `just check` runs every test and a dry-run deploy.
 - Worker coverage must stay at 100% (`just coverage`).
+- The production secrets live in the macOS Keychain: `security find-generic-password -s home-dashboard-password -w` (site login, Worker secret `DASHBOARD_PASSWORD`) and `-s home-device-token` (Worker secret `DEVICE_TOKEN`, also in `.env` for `just connect`). Never print them.
+- Wrangler sees two Cloudflare accounts; set `CLOUDFLARE_ACCOUNT_ID=fb9ab40cdce816ce4327cbc15a545761` (the one holding `energy` and `family`) when running it by hand.
 - `shelly/` is only the Python scraper that mirrors Shelly's API docs into `docs/gen2/`; consult those docs before using a device API.
 - Connecting or reconfiguring a real device (`just connect`), and anything that deploys, changes production. Ask first.
 
