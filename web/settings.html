@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Home</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="viz-root"><main>
+  <div id="top"></div>
+  <section class="card">
+    <h2>Heating thermostat</h2>
+    <p class="sub">The boiler is turned on when the sensor reads the lower temperature or less, and off when it reaches the upper one, between the start and end times.</p>
+    <form class="settings" id="heating">
+      <label>Temperature sensor<select name="sensor"></select></label>
+      <label>Boiler switch<select name="switch"></select></label>
+      <label>Heat at or below (°C)<input name="min_temp" type="number" step="0.5" min="5" max="30" required></label>
+      <label>Stop at or above (°C)<input name="max_temp" type="number" step="0.5" min="5" max="30" required></label>
+      <label>From<input name="active_from" type="time" required></label>
+      <label>Until<input name="active_to" type="time" required></label>
+      <label>Boiler auto-off (minutes)<input name="hold_minutes" type="number" min="10" max="120" required>
+        <small>Each "on" lasts this long unless renewed (every 5 minutes), so the boiler turns itself off if this site or the internet goes down.</small></label>
+      <label>Distrust the sensor after (minutes)<input name="stale_minutes" type="number" min="30" max="1440" required>
+        <small>With no reading for this long, heating stays off.</small></label>
+      <div><button class="btn primary">Save</button> <span class="muted" id="saved"></span></div>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Connecting a Shelly</h2>
+    <ol class="steps">
+      <li>On the same network as the device, run <code>just connect &lt;the device's IP address&gt;</code> in the <code>shelly</code> repo. It points the device's outbound websocket at <code id="address"></code> and restarts it.</li>
+      <li>Or do it by hand in the device's own web page: Settings → Outbound websocket → enable, with that address (the token is the Worker secret <code>DEVICE_TOKEN</code>) and the default TLS setting.</li>
+      <li>A battery sensor is asleep most of the time: press its button to wake it first, and expect it on the home page the next time it reports.</li>
+      <li>The device appears on the home page as soon as it connects. Name it on its own page.</li>
+    </ol>
+  </section>
+</main></div>
+<script src="/common.js"></script>
+<script>
+const form = $("heating");
+const NUMBERS = ["min_temp", "max_temp", "hold_minutes", "stale_minutes"];
+
+function fill({ devices, heating }) {
+  const options = '<option value="">None</option>' + devices.map((d) => `<option value="${esc(d.id)}">${esc(deviceName(d))}</option>`).join("");
+  form.elements.sensor.innerHTML = form.elements.switch.innerHTML = options;
+  for (const [key, value] of Object.entries(heating.settings)) if (form.elements[key]) form.elements[key].value = value ?? "";
+}
+
+form.addEventListener("submit", async (evt) => {
+  evt.preventDefault();
+  const body = Object.fromEntries(new FormData(form));
+  for (const key of NUMBERS) body[key] = Number(body[key]);
+  body.sensor ||= null;
+  body.switch ||= null;
+  try {
+    await postJSON("/api/heating", body);
+    $("saved").textContent = `Saved at ${time(Date.now())}`;
+  } catch (e) { showError(e); }
+});
+
+$("address").textContent = `wss://${location.host}/device/<token>`;
+getJSON("/api/home").then(fill).catch(showError);
+</script>
+</body>
+</html>

@@ -1,4 +1,3 @@
-import os
 import runpy
 import sys
 from pathlib import Path
@@ -8,7 +7,6 @@ import pytest
 import requests
 
 import shelly.scraper as scraper
-from shelly import env
 
 ImproperlyConfigured = scraper.ImproperlyConfigured
 scrape_docs = scraper.scrape_docs
@@ -53,8 +51,6 @@ def test_scrape_converts_html_to_markdown_without_nav(monkeypatch, tmp_path):
     </html>
     """
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
 
     base_url = "https://shelly-api-docs.shelly.cloud/gen2/"
     pages = {base_url: html}
@@ -80,8 +76,6 @@ def test_scrape_converts_html_to_markdown_without_nav(monkeypatch, tmp_path):
 def test_scrape_creates_docs_directory(monkeypatch, tmp_path):
     html = "<html><body><main><h1>Only Title</h1></main></body></html>"
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
 
     monkeypatch.setattr(
         "shelly.scraper._fetch_html",
@@ -97,8 +91,6 @@ def test_scrape_creates_docs_directory(monkeypatch, tmp_path):
 def test_scrape_uses_embedded_ca_bundle(monkeypatch, tmp_path):
     html = "<html><body><main><h1>Only Title</h1></main></body></html>"
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
 
     captured = {}
 
@@ -121,8 +113,6 @@ def test_scrape_uses_embedded_ca_bundle(monkeypatch, tmp_path):
 def test_scrape_uses_custom_ca_bundle(monkeypatch, tmp_path):
     html = "<html><body><main><h1>Only Title</h1></main></body></html>"
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
 
     custom_bundle = tmp_path / "bundle.pem"
     custom_bundle.write_text("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n")
@@ -144,8 +134,6 @@ def test_scrape_uses_custom_ca_bundle(monkeypatch, tmp_path):
 
 
 def test_scrape_raises_when_custom_ca_missing(monkeypatch, tmp_path):
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
     monkeypatch.setenv("SHELLY_DOCS_CA_BUNDLE", str(tmp_path / "missing.pem"))
 
     with pytest.raises(ImproperlyConfigured):
@@ -193,8 +181,6 @@ def test_scrape_crawls_internal_links(monkeypatch, tmp_path):
 
     fetched = []
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
 
     def fake_fetch(url, ca):
         fetched.append(url)
@@ -264,8 +250,6 @@ def test_output_path_removes_legacy_file(tmp_path):
 
 
 def test_ca_bundle_raises_when_embedded_missing(monkeypatch, tmp_path):
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
     monkeypatch.delenv("SHELLY_DOCS_CA_BUNDLE", raising=False)
 
     monkeypatch.setattr(scraper, "EXTRA_CA_CERT", tmp_path / "nope.pem", raising=False)
@@ -278,8 +262,6 @@ def test_scrape_writes_root_index_for_top_level_url(monkeypatch, tmp_path):
     base_url = "https://example.com/"
     pages = {base_url: "<html><body><main><h1>Root</h1></main></body></html>"}
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
     monkeypatch.setattr("shelly.scraper._fetch_html", lambda url, ca: pages[url])
 
     docs_dir = tmp_path / "docs"
@@ -294,8 +276,6 @@ def test_scrape_normalizes_base_url_without_trailing_slash(monkeypatch, tmp_path
     canonical = "https://example.com/gen2/"
     pages = {canonical: "<html><body><main><h1>Base</h1></main></body></html>"}
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
     monkeypatch.setattr("shelly.scraper._fetch_html", lambda url, ca: pages[url])
 
     docs_dir = tmp_path / "docs"
@@ -375,17 +355,6 @@ def test_fetch_html_ignores_404_from_curl(monkeypatch, tmp_path):
     assert html == ""
 
 
-def test_missing_env_raises_improperly_configured(monkeypatch, tmp_path):
-    for key in ("SHELLY_CLOUD_SERVER", "SHELLY_CLOUD_AUTH_KEY"):
-        monkeypatch.delenv(key, raising=False)
-
-    env_path = tmp_path / ".env"
-    env_path.write_text("SHELLY_CLOUD_SERVER=abc\n")
-
-    with pytest.raises(ImproperlyConfigured):
-        scrape_docs("https://shelly-api-docs.shelly.cloud/gen2/", tmp_path / "docs", env_path=env_path)
-
-
 def test_html_to_markdown_removes_embedded_navigation(monkeypatch):
     html = """
     <html><body>
@@ -420,24 +389,6 @@ def test_dominant_content_prefers_article_when_main_missing():
     soup = scraper.BeautifulSoup("<body><article><p>info</p></article></body>", "html.parser")
     node = scraper._dominant_content_node(soup.body)
     assert node.name == "article"
-
-
-def test_load_env_handles_missing_file(tmp_path):
-    env_path = tmp_path / "missing.env"
-    result = env.load_env(env_path)
-    assert result == env_path
-
-
-def test_load_env_parses_comments_and_sets_values(monkeypatch, tmp_path):
-    env_path = tmp_path / ".env"
-    env_path.write_text("# comment\nA=1\nB=2\n")
-    monkeypatch.delenv("A", raising=False)
-    monkeypatch.setenv("B", "from-env")
-
-    env.load_env(env_path)
-
-    assert os.environ["A"] == "1"
-    assert os.environ["B"] == "from-env"
 
 
 def test_remove_navigation_allows_none():
@@ -483,8 +434,6 @@ def test_module_entry_point_runs_main(monkeypatch, tmp_path, capsys):
         assert Path(verify).exists()
         return DummyResponse(pages[url])
 
-    monkeypatch.setenv("SHELLY_CLOUD_SERVER", "server")
-    monkeypatch.setenv("SHELLY_CLOUD_AUTH_KEY", "auth")
     monkeypatch.setattr(requests, "get", fake_get)
     monkeypatch.chdir(tmp_path)
     monkeypatch.delitem(sys.modules, "shelly.scraper", raising=False)

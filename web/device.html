@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device · Home</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="viz-root"><main>
+  <div id="top"></div>
+  <section class="card" id="about"></section>
+  <div class="card-head">
+    <h2>History</h2>
+    <span class="seg" role="group" aria-label="Range" id="range">
+      <button data-hours="24">24 hours</button><button data-hours="168">7 days</button><button data-hours="720">30 days</button>
+    </span>
+  </div>
+  <div id="charts"></div>
+  <section class="card">
+    <div class="card-head"><h2>Log</h2><span class="seg" role="group" aria-label="Show" id="kinds"></span></div>
+    <div id="log"></div>
+  </section>
+  <section class="card"><details><summary>Full status, as the device last reported it</summary><pre id="raw"></pre></details></section>
+</main></div>
+<script src="/common.js"></script>
+<script>
+const ID = new URLSearchParams(location.search).get("id");
+const KINDS = { all: "Everything", heating: "Heating", switch: "Switch", connection: "Connections", event: "Device events", error: "Errors" };
+let PAGE, hours = 24, kind = "all";
+
+function renderAbout() {
+  const d = PAGE.device, now = Date.parse(PAGE.now);
+  const facts = [d.info?.app, d.info?.model, d.info?.ver && `firmware ${d.info.ver}`, d.status.wifi?.sta_ip, `first connected ${when(d.first_seen)}`].filter(Boolean);
+  document.title = `${deviceName(d)} · Home`;
+  $("about").innerHTML = `
+    <div class="card-head">
+      <div><p class="status">${esc(deviceName(d))}</p><div class="sub">${esc(d.id)} · ${esc(facts.join(" · "))}</div></div>
+      ${connectionPill(d, now)}
+    </div>
+    <div class="facts">${Object.keys(d.metrics).map((key) => `<div class="fact"><div class="label">${metricInfo(key).label}</div><div class="value">${metricValue(key, d.metrics[key])}</div></div>`).join("")}</div>
+    <form class="inline" id="rename" style="margin-top:14px">
+      <input name="name" aria-label="Name" placeholder="Name this device" maxlength="60" value="${esc(d.name ?? "")}">
+      <button class="btn">Save name</button>
+    </form>`;
+  $("raw").textContent = JSON.stringify(d.status, null, 2);
+}
+
+function renderCharts() {
+  const t0 = Date.parse(PAGE.from), t1 = Date.parse(PAGE.now);
+  for (const b of $("range").children) b.setAttribute("aria-pressed", +b.dataset.hours === hours);
+  const order = Object.keys(METRICS);
+  const keys = Object.keys(PAGE.series).sort((a, b) => order.indexOf(a.split(":")[0]) - order.indexOf(b.split(":")[0]) || a.localeCompare(b));
+  $("charts").innerHTML = keys.map((key, i) => {
+    const m = metricInfo(key);
+    const note = m.onOff ? "when it was on" : `${m.unit}${PAGE.hourly ? ", hourly average" : ""}`;
+    return `<section class="card"><h2>${m.label}</h2><div class="sub">${note}</div><div id="chart-${i}" style="margin-top:10px"></div></section>`;
+  }).join("") || '<section class="card"><p class="empty">Nothing recorded yet.</p></section>';
+  keys.forEach((key, i) => {
+    const m = metricInfo(key), points = PAGE.series[key], box = $(`chart-${i}`);
+    if (m.onOff) timeChart(box, { t0, t1, bands: onPeriods(points, t0, t1) });
+    else if (points.length) timeChart(box, { points, t0, t1, unit: m.unit, digits: m.digits });
+    else box.innerHTML = '<p class="empty">Nothing in this period.</p>';
+  });
+}
+
+function renderLog() {
+  $("kinds").innerHTML = Object.entries(KINDS).map(([k, label]) => `<button data-kind="${k}" aria-pressed="${k === kind}">${label}</button>`).join("");
+  const rows = PAGE.events.filter((e) => kind === "all" || e.kind === kind);
+  $("log").innerHTML = rows.length
+    ? `<table><thead><tr><th>When</th><th>What</th><th>Detail</th></tr></thead><tbody>${rows.map((e) =>
+        `<tr><td class="when">${when(e.at)}</td><td>${esc(e.summary)}</td><td>${e.detail ? `<details><summary>${esc(KINDS[e.kind] ?? e.kind)}</summary><pre>${esc(JSON.stringify(JSON.parse(e.detail), null, 2))}</pre></details>` : ""}</td></tr>`).join("")}</tbody></table>`
+    : '<p class="empty">Nothing of this kind in the last 300 log lines.</p>';
+}
+
+async function load() {
+  PAGE = await getJSON(`/api/device?id=${encodeURIComponent(ID)}&hours=${hours}`);
+  $("fresh").textContent = `Updated ${time(PAGE.now)}`;
+  renderAbout(); renderCharts(); renderLog();
+}
+
+document.addEventListener("click", (evt) => {
+  const b = evt.target.closest("button");
+  if (b?.dataset.hours) { hours = +b.dataset.hours; load().catch(showError); }
+  if (b?.dataset.kind) { kind = b.dataset.kind; renderLog(); }
+});
+document.addEventListener("submit", async (evt) => {
+  evt.preventDefault();
+  try {
+    await postJSON("/api/device", { id: ID, name: new FormData(evt.target).get("name") });
+    await load();
+  } catch (e) { showError(e); }
+});
+addEventListener("resize", () => PAGE && renderCharts());
+load().catch(showError);
+</script>
+</body>
+</html>

@@ -1,14 +1,25 @@
 {
-  "name": "shelly-scripts",
-  "version": "0.1.0",
+  "name": "home",
   "private": true,
+  "version": "0.1.0",
   "type": "module",
-  "devDependencies": {
-    "@eslint/js": "^9.13.0",
-    "eslint": "^9.13.0"
+  "engines": {
+    "node": ">=22"
   },
   "scripts": {
-    "lint": "eslint switch_script.js tests/",
-    "test": "node --test \"tests/*.test.js\""
+    "test": "node scripts/check_page.mjs && vitest run",
+    "coverage": "vitest run --coverage",
+    "worker:dev": "wrangler dev",
+    "worker:typecheck": "tsc --noEmit",
+    "worker:check": "npm run worker:typecheck && WRANGLER_LOG_PATH=/tmp/home-wrangler.log wrangler deploy --dry-run",
+    "worker:deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261102.1",
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "wrangler": "^4.156.2"
   }
 }

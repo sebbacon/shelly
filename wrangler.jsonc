@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "home",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-08-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "home.bacon.boutique", "custom_domain": true }
+  ],
+  // Auth runs in the Worker, so it must see every request, including for static assets.
+  "assets": { "directory": "./web", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "home", "database_id": "006ba166-bd3b-4888-a232-6da8ea3021db", "migrations_dir": "migrations" }
+  ],
+  // One Durable Object holds every device's websocket, so commands can reach a device at any time.
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "HomeHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HomeHub"] }],
+  // The thermostat is checked on every sensor reading and, so the boiler's auto-off timer is renewed, every 5 minutes.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Secrets (wrangler secret put): DASHBOARD_PASSWORD (the site login), DEVICE_TOKEN (in the
+  // websocket address each Shelly is given), and optionally API_TOKEN (lets another app read /api/readings).
+  "observability": { "enabled": true }
+}

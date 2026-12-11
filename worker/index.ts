@@ -1,0 +1,129 @@
+// home.bacon.boutique: the house's Shelly devices, without Shelly's cloud.
+//
+// Each device is set to open an outbound websocket to /device/<DEVICE_TOKEN>. The Worker keeps
+// what they report in D1, runs the heating thermostat, and serves the dashboard.
+//
+//   GET  /device/<token>      a device's websocket (the token, not the site login)
+//   GET  /api/home            home page: every device's latest values, and the heating
+//   GET  /api/device?id=&hours=  device page: history and log
+//   POST /api/device          rename a device
+//   POST /api/heating         save the thermostat settings
+//   POST /api/heating/mode    turn the heating off, or back to automatic
+//   POST /api/heating/boost   heat for N minutes regardless
+//   POST /api/switch          turn a switch on or off by hand (not the boiler's: the thermostat owns that)
+//   GET  /api/readings?device=&metric=&from=&to=  raw history, for other apps (Bearer API_TOKEN, or the site login)
+//   cron */5 * * * *          run the thermostat, renewing the boiler's auto-off timer
+//   GET/POST /login, /logout  sign-in form; one-year session cookie
+//   everything else           static pages from web/ (/, /device, /settings)
+//
+// Everything except /login, /device/<token> and a Bearer-authorised /api/readings needs a session
+// cookie, or HTTP Basic auth with DASHBOARD_PASSWORD.
+
+import { gate, passwordOk } from "./auth";
+import { BadRequest, deviceView, getDevice, homeView, loadHeating, readings, renameDevice, saveHeating, setBoost, setMode } from "./store";
+
+export { HomeHub } from "./durable";
+
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  HUB: DurableObjectNamespace;
+  DASHBOARD_PASSWORD: string;
+  /** In the websocket address given to each device. */
+  DEVICE_TOKEN: string;
+  /** Lets another app read /api/readings. Until it is set, only a signed-in browser can. */
+  API_TOKEN?: string;
+}
+
+const noStore = { headers: { "cache-control": "no-store" } };
+const error = (status: number, message: string) => Response.json({ error: message }, { status, ...noStore });
+const json = (body: unknown) => Response.json(body, noStore);
+
+function requireSecrets(env: Env): void {
+  for (const name of ["DASHBOARD_PASSWORD", "DEVICE_TOKEN"] as const) {
+    if (!env[name]) throw new Error(`The Worker secret ${name} is not set`);
+  }
+}
+
+/** Ask the Durable Object that holds the devices' websockets. */
+function hub(env: Env, path: string, body?: unknown): Promise<Response> {
+  const stub = env.HUB.get(env.HUB.idFromName("home"));
+  return stub.fetch(`https://hub${path}`, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) });
+}
+
+/** Run a handler that validates its input, turning BadRequest into a 400. */
+async function validated(run: () => Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof BadRequest || e instanceof SyntaxError) return error(400, e.message);
+    throw e;
+  }
+}
+
+/** Change the heating, then run the thermostat at once so the boiler follows. */
+async function heatingChange(env: Env, change: () => Promise<unknown>): Promise<Response> {
+  return validated(async () => {
+    await change();
+    await hub(env, "/tick");
+    return json((await homeView(env.DB, new Date())).heating);
+  });
+}
+
+async function manualSwitch(request: Request, env: Env): Promise<Response> {
+  return validated(async () => {
+    const { device, on } = (await request.json()) as Record<string, unknown>;
+    if (typeof device !== "string" || !(await getDevice(env.DB, device))) throw new BadRequest("no such device");
+    if (typeof on !== "boolean") throw new BadRequest("on must be true or false");
+    if (device === (await loadHeating(env.DB)).switch) throw new BadRequest("The thermostat controls this switch; use the heating controls");
+    const { sent } = (await (await hub(env, "/command", { device, method: "Switch.Set", params: { id: 0, on } })).json()) as { sent: boolean };
+    return sent ? json({ sent }) : error(503, "The device is not connected");
+  });
+}
+
+async function history(url: URL, env: Env): Promise<Response> {
+  return validated(async () => {
+    const [device, metric, from, to] = ["device", "metric", "from", "to"].map((name) => url.searchParams.get(name));
+    if (!device || !metric || !from) throw new BadRequest("device, metric and from are required");
+    const stamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+    if (!stamp.test(from) || (to !== null && !stamp.test(to))) throw new BadRequest("from and to must look like 2026-12-03T10:00:00Z");
+    return json({ device, metric, readings: await readings(env.DB, device, metric, from, to ?? "9999") });
+  });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    requireSecrets(env);
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    const device = pathname.match(/^\/device\/(.+)$/);
+    if (device) {
+      if (!(await passwordOk(device[1], env.DEVICE_TOKEN))) return new Response("unauthorized", { status: 401 });
+      if (request.headers.get("upgrade") !== "websocket") return new Response("expected a websocket", { status: 426 });
+      return env.HUB.get(env.HUB.idFromName("home")).fetch(request);
+    }
+
+    const bearer = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
+    const isApp = pathname === "/api/readings" && (await passwordOk(bearer, env.API_TOKEN));
+    const denied = isApp ? null : await gate(request, env.DASHBOARD_PASSWORD);
+    if (denied) return denied;
+
+    const route = `${request.method} ${pathname}`;
+    if (route === "GET /api/readings") return history(url, env);
+    if (route === "GET /api/home") return json(await homeView(env.DB, new Date()));
+    if (route === "GET /api/device") return validated(async () => json(await deviceView(env.DB, url.searchParams.get("id"), Number(url.searchParams.get("hours")), new Date())));
+    if (route === "POST /api/device") return validated(async () => json(await renameDevice(env.DB, await request.json())));
+    if (route === "POST /api/heating") return heatingChange(env, async () => saveHeating(env.DB, await request.json()));
+    if (route === "POST /api/heating/mode") return heatingChange(env, async () => setMode(env.DB, ((await request.json()) as { mode: unknown }).mode));
+    if (route === "POST /api/heating/boost") return heatingChange(env, async () => setBoost(env.DB, ((await request.json()) as { minutes: unknown }).minutes, new Date()));
+    if (route === "POST /api/switch") return manualSwitch(request, env);
+    if (pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
+    return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    requireSecrets(env);
+    console.log(`thermostat: ${await (await hub(env, "/tick")).text()}`);
+  },
+} satisfies ExportedHandler<Env>;

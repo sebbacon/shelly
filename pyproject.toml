@@ -1,7 +1,7 @@
 [project]
 name = "shelly"
 version = "0.1.0"
-description = "Thermostat script and tooling for Shelly home automation devices"
+description = "Docs scraper for the Shelly home automation site"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -9,7 +9,6 @@ dependencies = [
     "certifi>=2024.7.4",
     "markdownify>=1.2.0",
     "requests>=2.32.5",
-    "websocket-client>=1.8.0",
 ]
 
 [tool.uv]

@@ -27,12 +27,13 @@
 
 ### About this repo
 
-It's for managing home automation with the shelly ecosystem.
+It's for managing home automation with the shelly ecosystem, without Shelly's cloud: a Cloudflare Worker at home.bacon.boutique that the devices connect to over their outbound websocket. See README.md.
 
-Config and secrets are stored in .env; to start with they are:
-
-- SHELLY_CLOUD_SERVER - cloud server for automation
-- SHELLY_CLOUD_AUTH_KEY - key
+- `worker/` (TypeScript), `web/` (plain HTML pages with an inline script) and `migrations/` (D1) are the site. The thermostat runs in the Worker; there is no script on any device.
+- `just dev` serves it locally at `http://127.0.0.1:8787` with secrets from `.env`; `just smoke` then runs pretend devices through the whole flow. `just check` runs every test and a dry-run deploy.
+- Worker coverage must stay at 100% (`just coverage`).
+- `shelly/` is only the Python scraper that mirrors Shelly's API docs into `docs/gen2/`; consult those docs before using a device API.
+- Connecting or reconfiguring a real device (`just connect`), and anything that deploys, changes production. Ask first.
 
 I currently have the following devices:
 

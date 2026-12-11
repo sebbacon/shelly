@@ -13,7 +13,10 @@ from bs4 import BeautifulSoup
 from markdownify import markdownify
 from requests import exceptions as request_exc
 
-from shelly.env import ImproperlyConfigured, ensure_env
+
+class ImproperlyConfigured(RuntimeError):
+    pass
+
 
 EXTRA_CA_CERT = Path(__file__).with_name("certs").joinpath(
     "sectigo_public_server_authentication_root_r46.pem"
@@ -202,9 +205,7 @@ def html_to_markdown(html):
     return markdown.strip()
 
 
-def scrape_docs(base_url, docs_dir, env_path=None):
-    ensure_env(env_path)
-
+def scrape_docs(base_url, docs_dir):
     normalized_base = base_url.rstrip("/") + "/"
     base_parsed = urlparse(normalized_base)
     base_parsed = base_parsed._replace(params="", query="", fragment="")
