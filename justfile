@@ -14,24 +14,24 @@ scrape-docs:
 	. .venv/bin/activate && python -m shelly.scraper
 
 build:
-	set -a && . .env && set +a && . .venv/bin/activate && python tools/render_switch_script.py
+	. .venv/bin/activate && python -m shelly.device build
 
 check:
 	. .venv/bin/activate && ruff check .
 	npm install
 	npm run lint
 
-upload: build
-	set -a && . .env && set +a && . .venv/bin/activate && python tools/upload_switch_script.py
+upload:
+	. .venv/bin/activate && python -m shelly.device upload
 
 logs *args:
-	set -a && . .env && set +a && . .venv/bin/activate && python tools/tail_debug_logs.py {{args}}
+	. .venv/bin/activate && python -m shelly.device logs {{args}}
 
 status:
-	set -a && . .env && set +a && . .venv/bin/activate && python tools/device_script.py status
+	. .venv/bin/activate && python -m shelly.device status
 
 restart:
-	set -a && . .env && set +a && . .venv/bin/activate && python tools/device_script.py restart
+	. .venv/bin/activate && python -m shelly.device restart
 
 log-ping:
-	set -a && . .env && set +a && . .venv/bin/activate && python tools/device_script.py log-ping
+	. .venv/bin/activate && python -m shelly.device log-ping

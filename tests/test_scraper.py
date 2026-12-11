@@ -8,6 +8,7 @@ import pytest
 import requests
 
 import shelly.scraper as scraper
+from shelly import env
 
 ImproperlyConfigured = scraper.ImproperlyConfigured
 scrape_docs = scraper.scrape_docs
@@ -423,7 +424,7 @@ def test_dominant_content_prefers_article_when_main_missing():
 
 def test_load_env_handles_missing_file(tmp_path):
     env_path = tmp_path / "missing.env"
-    result = scraper.load_env(env_path)
+    result = env.load_env(env_path)
     assert result == env_path
 
 
@@ -433,7 +434,7 @@ def test_load_env_parses_comments_and_sets_values(monkeypatch, tmp_path):
     monkeypatch.delenv("A", raising=False)
     monkeypatch.setenv("B", "from-env")
 
-    scraper.load_env(env_path)
+    env.load_env(env_path)
 
     assert os.environ["A"] == "1"
     assert os.environ["B"] == "from-env"
