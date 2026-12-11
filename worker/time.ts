@@ -27,6 +27,14 @@ export function londonMinutes(d: Date): number {
   return toMinutes(hhmm(d));
 }
 
+/** The next time it is 00:00 in the UK, strictly after the minute `d` falls in. */
+export function nextMidnight(d: Date): Date {
+  const guess = Date.parse(minute(d)) + (1440 - londonMinutes(d)) * 60_000;
+  // On the days the clocks change the guess is an hour out, at 23:00 or 01:00.
+  const past = londonMinutes(new Date(guess));
+  return new Date(guess + (past > 720 ? 1440 - past : -past) * 60_000);
+}
+
 /** "HH:MM" as minutes after midnight. */
 export function toMinutes(time: string): number {
   const [h, m] = time.split(":").map(Number);

@@ -55,6 +55,15 @@ Connected to my combi boiler; when the switch is on, my central heating is on
 - device id: 3030f9e70704
 - device IP: 192.168.1.69
 
+#### Plug
+
+A smart plug; switched by hand from the home page
+
+- device type: Shelly Plus Plug UK
+- Device Model: SNPL-00112UK
+- device id: 441d648cea54
+- device IP: 192.168.1.11
+
 ### General usage
 
 - For new functionality, write tests first, and confirm they fail as expected

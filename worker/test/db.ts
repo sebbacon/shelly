@@ -55,4 +55,10 @@ export const switchStatus = (output: boolean) =>
     },
   });
 
+export const PLUG = "shellypluspluguk-441d648cea54";
+
+/** What a plug with a coloured light sends when it connects. */
+export const plugStatus = (output: boolean) =>
+  JSON.stringify({ src: PLUG, dst: "ws", method: "NotifyFullStatus", params: { ts: 1.5, pluguk_ui: {}, "switch:0": { id: 0, source: "init", output, apower: 0, voltage: 238.7 } } });
+
 export const switchChange = (output: boolean, source = "WS_in") => JSON.stringify({ src: SWITCH, dst: "ws", method: "NotifyStatus", params: { ts: 2.5, "switch:0": { id: 0, output, source } } });

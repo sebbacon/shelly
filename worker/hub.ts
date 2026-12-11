@@ -7,7 +7,7 @@
 // everything here.
 
 import type { Status } from "./shelly";
-import { connect, disconnect, getDevice, latest, loadHeating, loadHeatingState, logEvent, saveEvents, saveHeatingState, saveInfo, saveStatus, type HeatingState } from "./store";
+import { connect, delayStart, disconnect, endStart, getDevice, latest, loadHeating, loadHeatingState, loadStarts, logEvent, saveEvents, saveHeatingState, saveInfo, saveStatus, type HeatingState } from "./store";
 import { decide } from "./thermostat";
 import { iso } from "./time";
 
@@ -28,6 +28,11 @@ interface Frame {
 
 /** The id of the boiler relay within its device. */
 const SWITCH_COMPONENT = 0;
+/** How long after its time a delayed start is still carried out, if the plug was not connected. */
+const START_WINDOW_HOURS = 4;
+/** A plug's light when it is off: blue while it waits for a delayed start, otherwise red. Each is red, green, blue out of 100. */
+const OFF_WAITING = [0, 0, 100];
+const OFF = [100, 0, 0];
 
 export class Hub {
   /** Requests we are waiting on an answer to. Lost if the Durable Object sleeps first, which a reply (milliseconds) should always beat. */
@@ -52,6 +57,9 @@ export class Hub {
 
     if (frame.method === "NotifyFullStatus" || frame.method === "NotifyStatus") {
       const found = await saveStatus(this.db, id, frame.params!, now);
+      if (found.output === 1) await this.cancelStart(id, "switch", "Delayed start cancelled: turned on before midnight", now);
+      // A plug that was away when its start began or ended has the wrong colour until it is told.
+      if (frame.method === "NotifyFullStatus") await this.light(id);
       const heating = await loadHeating(this.db);
       // A new temperature may change the decision; a switch that has just connected needs its orders.
       if ((id === heating.sensor && "temperature" in found) || (id === heating.switch && frame.method === "NotifyFullStatus")) await this.tick(now);
@@ -90,6 +98,43 @@ export class Hub {
     const sock = this.socks().find((s) => s.device === device);
     if (sock) this.rpc(sock, method, params);
     return !!sock;
+  }
+
+  /**
+   * Turn on each plug whose delayed start has come. A plug that is not connected is tried again
+   * on every check for a few hours, then given up on, so it cannot start at some surprising time.
+   */
+  async startDue(now: Date): Promise<void> {
+    for (const [device, at] of Object.entries(await loadStarts(this.db))) {
+      if (at > iso(now)) continue;
+      if (this.command(device, "Switch.Set", { id: SWITCH_COMPONENT, on: true })) await this.cancelStart(device, "switch", "Delayed start: turned on", now);
+      else if (now.getTime() - Date.parse(at) >= START_WINDOW_HOURS * 3_600_000) await this.cancelStart(device, "error", `Delayed start abandoned: not connected between midnight and 0${START_WINDOW_HOURS}:00`, now);
+    }
+  }
+
+  /** Turn a plug off now, to be turned on at the next UK midnight. Returns when that is, or null if the plug is not connected. */
+  async delay(device: string, now: Date): Promise<string | null> {
+    if (!this.command(device, "Switch.Set", { id: SWITCH_COMPONENT, on: false })) return null;
+    const at = await delayStart(this.db, device, now);
+    await this.light(device);
+    return at;
+  }
+
+  /** Forget a plug's delayed start, if it has one, saying why in its log. The plug is left as it is. */
+  async cancelStart(device: string, kind: string, summary: string, now: Date): Promise<void> {
+    if (await endStart(this.db, device, kind, summary, now)) await this.light(device);
+  }
+
+  /**
+   * Set the colour a plug shows when off, to say whether it is waiting for a delayed start.
+   * Only a device with a light component ("pluguk_ui", "plugs_ui"...) in its status has one to set.
+   */
+  private async light(id: string): Promise<void> {
+    const device = await getDevice(this.db, id);
+    const ui = Object.keys(device!.status).find((key) => key.endsWith("_ui"));
+    if (!ui) return;
+    const rgb = id in (await loadStarts(this.db)) ? OFF_WAITING : OFF;
+    this.command(id, `${ui.toUpperCase()}.SetConfig`, { config: { leds: { colors: { [`switch:${SWITCH_COMPONENT}`]: { off: { rgb } } } } } });
   }
 
   /**

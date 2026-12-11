@@ -63,6 +63,9 @@ function renderDevices() {
     const role = d.id === settings.sensor ? "Thermostat sensor" : d.id === settings.switch ? "Boiler switch" : "";
     const shown = HEADLINE.filter((key) => key in d.metrics);
     const manual = "output" in d.metrics && d.id !== settings.switch;
+    const startAt = HOME.starts[d.id];
+    const offline = d.connected ? "" : "disabled";
+    const id = esc(d.id);
     return `<article class="card">
       <div class="card-head" style="margin:0">
         <div><h2><a href="/device?id=${encodeURIComponent(d.id)}">${esc(deviceName(d))}</a></h2>
@@ -73,7 +76,9 @@ function renderDevices() {
         || '<span class="muted">Nothing reported yet.</span>'}</div>
       <div class="acts">
         <a class="btn" href="/device?id=${encodeURIComponent(d.id)}">History and log</a>
-        ${manual ? `<button class="btn" data-switch="${esc(d.id)}" data-on="${!d.metrics.output}" ${d.connected ? "" : "disabled"}>Turn ${d.metrics.output ? "off" : "on"}</button>` : ""}
+        ${!manual ? "" : startAt
+          ? `<span class="pill">Turns on at ${time(startAt)}</span><button class="btn" data-switch="${id}" data-on="true" ${offline}>Turn on now</button><button class="btn" data-delay="${id}" data-on="false">Cancel</button>`
+          : `<button class="btn" data-switch="${id}" data-on="${!d.metrics.output}" ${offline}>Turn ${d.metrics.output ? "off" : "on"}</button><button class="btn" data-delay="${id}" data-on="true" ${offline} title="Turn off now, and on at midnight">Start at midnight</button>`}
       </div>
     </article>`;
   }).join("") || '<p class="empty">No device has connected yet. <a href="/settings">Settings</a> explains how to connect one.</p>';
@@ -96,8 +101,10 @@ document.addEventListener("click", async (evt) => {
   try {
     if (b.dataset.boost !== undefined) HOME.heating = await postJSON("/api/heating/boost", { minutes: +b.dataset.boost });
     else if (b.dataset.mode) HOME.heating = await postJSON("/api/heating/mode", { mode: b.dataset.mode });
-    else if (b.dataset.switch) {
-      await postJSON("/api/switch", { device: b.dataset.switch, on: b.dataset.on === "true" });
+    else if (b.dataset.switch || b.dataset.delay) {
+      const on = b.dataset.on === "true";
+      if (b.dataset.switch) await postJSON("/api/switch", { device: b.dataset.switch, on });
+      else await postJSON("/api/switch/delay", { device: b.dataset.delay, delay: on });
       await new Promise((r) => setTimeout(r, 800)); // the device reports its new state over its websocket
       return await load();
     } else return;

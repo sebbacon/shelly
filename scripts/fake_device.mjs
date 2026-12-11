@@ -13,6 +13,7 @@ if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(site)) throw new Error("this 
 
 const SWITCH = "shelly1pmminig3-fake00000001";
 const SENSOR = "shellyhtg3-fake00000002";
+const PLUG = "shellypluspluguk-fake00000003";
 const headers = { authorization: `Basic ${btoa(`me:${DASHBOARD_PASSWORD}`)}`, "content-type": "application/json" };
 const api = async (path, body) => {
   const response = await fetch(site + path, { headers, method: body ? "POST" : "GET", body: body && JSON.stringify(body) });
@@ -45,7 +46,7 @@ const sensor = await device(SENSOR, { "temperature:0": { id: 0, tC: 19 }, "humid
 await pause(500);
 
 let home = await api("/api/home");
-assert.deepEqual(home.devices.filter((d) => d.id.includes("fake")).map((d) => [d.id, d.connected, d.info?.model]).sort(), [[SWITCH, true, "FAKE"], [SENSOR, true, "FAKE"]].sort());
+assert.deepEqual(home.devices.filter((d) => [SWITCH, SENSOR].includes(d.id)).map((d) => [d.id, d.connected, d.info?.model]).sort(), [[SWITCH, true, "FAKE"], [SENSOR, true, "FAKE"]].sort());
 console.log("ok: both devices connected, identified and listed");
 
 await api("/api/heating", { sensor: SENSOR, switch: SWITCH, min_temp: 18, max_temp: 21, active_from: "00:00", active_to: "23:59", hold_minutes: 15, stale_minutes: 180 });
@@ -64,6 +65,23 @@ console.log("ok: a warm reading turned it off again");
 const page = await api(`/api/device?id=${SWITCH}&hours=24`);
 assert.ok(page.events.some((e) => e.kind === "heating") && page.events.some((e) => e.kind === "switch"));
 console.log("ok: the switch's page has its history and log");
+
+const plug = await device(PLUG, { pluguk_ui: {}, "switch:0": { id: 0, output: true, source: "init", apower: 0, voltage: 240, aenergy: { total: 100 }, temperature: { tC: 25 } } });
+const last = (method) => plug.calls.findLast((call) => call.method === method).params;
+const offColour = () => last("PLUGUK_UI.SetConfig").config.leds.colors["switch:0"].off.rgb;
+await pause(500);
+const { at } = await api("/api/switch/delay", { device: PLUG, delay: true });
+await pause(500);
+assert.deepEqual(last("Switch.Set"), { id: 0, on: false });
+assert.deepEqual(offColour(), [0, 0, 100]);
+assert.equal((await api("/api/home")).starts[PLUG], at);
+await api("/api/switch", { device: PLUG, on: true });
+await pause(500);
+assert.deepEqual(last("Switch.Set"), { id: 0, on: true });
+assert.deepEqual(offColour(), [100, 0, 0]);
+assert.equal((await api("/api/home")).starts[PLUG], undefined);
+console.log(`ok: a plug was turned off to start at ${at} with its light blue, and turning it on by hand cancelled that`);
+plug.ws.close();
 
 sensor.ws.close();
 await pause(500);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Hub, type Sock } from "../hub";
-import { getDevice, latest, loadHeatingState, saveHeating, setMode } from "../store";
-import { minutesLater, NOW, SENSOR, sensorStatus, SWITCH, switchChange, switchStatus, testDb } from "./db";
+import { getDevice, latest, loadHeatingState, loadStarts, saveHeating, setMode } from "../store";
+import { minutesLater, NOW, PLUG, plugStatus, SENSOR, sensorStatus, SWITCH, switchChange, switchStatus, testDb } from "./db";
 
 type FakeSock = Sock & { sent: { id: number; method: string; params: unknown }[] };
 
@@ -168,5 +168,95 @@ describe("the thermostat", () => {
     await setMode(db, "off");
     await hub.tick(minutesLater(6));
     expect((await events(SWITCH)).filter((e) => e.startsWith("heating"))).toEqual(["heating: Heating on: 17.5° is at or below 18°", "heating: Heating off: Heating is turned off"]);
+  });
+});
+
+describe("a delayed start", () => {
+  const MIDNIGHT = new Date("2026-12-04T00:00:20Z");
+  const hoursAfterMidnight = (hours: number) => new Date(MIDNIGHT.getTime() + hours * 3_600_000);
+
+  /** A connected plug that has been asked to start at midnight. */
+  async function waitingPlug() {
+    const sock = plug();
+    await hub.message(sock, switchStatus(true), NOW);
+    await hub.delay(SWITCH, NOW);
+    return sock;
+  }
+
+  it("turns the plug off and is left alone until midnight", async () => {
+    const sock = await waitingPlug();
+    await hub.startDue(minutesLater(60));
+    expect(setSwitch(sock)).toEqual([{ id: 0, on: false }]);
+    expect(await loadStarts(db)).toEqual({ [SWITCH]: "2026-12-04T00:00:00Z" });
+  });
+  it("is not set for a plug that is not connected", async () => {
+    await hub.message(plug(), switchStatus(true), NOW);
+    socks.length = 0;
+    expect(await hub.delay(SWITCH, NOW)).toBeNull();
+    expect(await loadStarts(db)).toEqual({});
+  });
+  it("turns the plug on at midnight, once", async () => {
+    const sock = await waitingPlug();
+    await hub.startDue(MIDNIGHT);
+    await hub.startDue(hoursAfterMidnight(1));
+    expect(setSwitch(sock)).toEqual([{ id: 0, on: false }, { id: 0, on: true }]);
+    expect((await events(SWITCH)).slice(1)).toEqual(["switch: Will turn on at midnight", "switch: Delayed start: turned on"]);
+  });
+  it("waits for a plug that is not connected at midnight", async () => {
+    const sock = await waitingPlug();
+    socks.length = 0;
+    await hub.startDue(MIDNIGHT);
+    socks.push(sock);
+    await hub.startDue(hoursAfterMidnight(1));
+    expect(setSwitch(sock).at(-1)).toEqual({ id: 0, on: true });
+  });
+  it("gives up on a plug that is still not connected four hours later", async () => {
+    await waitingPlug();
+    socks.length = 0;
+    await hub.startDue(hoursAfterMidnight(4));
+    expect(await loadStarts(db)).toEqual({});
+    expect((await events(SWITCH)).at(-1)).toBe("error: Delayed start abandoned: not connected between midnight and 04:00");
+  });
+  it("is dropped when the plug reports being turned on some other way", async () => {
+    const sock = await waitingPlug();
+    await hub.message(sock, switchChange(false), NOW);
+    await hub.message(sock, switchChange(true, "button"), minutesLater(1));
+    expect(await loadStarts(db)).toEqual({});
+    expect((await events(SWITCH)).at(-1)).toBe("switch: Delayed start cancelled: turned on before midnight");
+  });
+});
+
+describe("a plug's light", () => {
+  const RED = [100, 0, 0];
+  const BLUE = [0, 0, 100];
+  const offColours = (sock: FakeSock) => sock.sent.filter((m) => m.method === "PLUGUK_UI.SetConfig").map((m) => (m.params as { config: { leds: { colors: { "switch:0": { off: { rgb: number[] } } } } } }).config.leds.colors["switch:0"].off.rgb);
+
+  /** A connected plug that has a coloured light. */
+  async function litPlug(output = true, now = NOW) {
+    const sock = plug();
+    await hub.message(sock, plugStatus(output), now);
+    return sock;
+  }
+
+  it("shows red for off when the plug connects with nothing waiting", async () => {
+    expect(offColours(await litPlug())).toEqual([RED]);
+  });
+  it("shows blue for off while a delayed start is waiting", async () => {
+    const sock = await litPlug();
+    await hub.delay(PLUG, NOW);
+    expect(offColours(sock)).toEqual([RED, BLUE]);
+  });
+  it("goes back to red once the start is carried out or cancelled", async () => {
+    const sock = await litPlug();
+    await hub.delay(PLUG, NOW);
+    await hub.cancelStart(PLUG, "switch", "Delayed start cancelled", NOW);
+    await hub.cancelStart(PLUG, "switch", "Delayed start cancelled", NOW);
+    expect(offColours(sock)).toEqual([RED, BLUE, RED]);
+  });
+  it("is put right when a plug reconnects still waiting", async () => {
+    await litPlug();
+    await hub.delay(PLUG, NOW);
+    socks.length = 0;
+    expect(offColours(await litPlug(false, minutesLater(5)))).toEqual([BLUE]);
   });
 });

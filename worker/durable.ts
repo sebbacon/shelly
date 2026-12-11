@@ -29,7 +29,11 @@ export class HomeHub {
 
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname === "/tick") return Response.json(await this.hub.tick(new Date()));
+    if (pathname === "/tick") {
+      const now = new Date();
+      await this.hub.startDue(now);
+      return Response.json(await this.hub.tick(now));
+    }
     /* v8 ignore start -- WebSocketPair and 101 responses exist only in the Workers runtime; scripts/fake_device.mjs exercises this against `just dev` */
     if (request.headers.get("upgrade") === "websocket") {
       const pair = new WebSocketPair();
@@ -37,7 +41,12 @@ export class HomeHub {
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     /* v8 ignore stop */
-    const { device, method, params } = (await request.json()) as { device: string; method: string; params: Record<string, unknown> };
+    const { device, method, params, summary } = (await request.json()) as { device: string; method: string; params: Record<string, unknown>; summary: string };
+    if (pathname === "/delay") return Response.json({ at: await this.hub.delay(device, new Date()) });
+    if (pathname === "/cancel") {
+      await this.hub.cancelStart(device, "switch", summary, new Date());
+      return new Response(null, { status: 204 });
+    }
     return Response.json({ sent: this.hub.command(device, method, params) });
   }
 

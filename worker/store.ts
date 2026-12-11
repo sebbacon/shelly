@@ -2,7 +2,7 @@
 
 import { merge, metrics, type Status } from "./shelly";
 import type { Decision, Heating, Reading } from "./thermostat";
-import { iso, minute } from "./time";
+import { iso, minute, nextMidnight } from "./time";
 
 export interface Device {
   id: string;
@@ -164,6 +164,26 @@ export async function setBoost(db: D1Database, minutes: unknown, now: Date): Pro
   return heating;
 }
 
+/** The plugs that are off until a delayed start, and when each is to be turned on. */
+export const loadStarts = async (db: D1Database) => (await setting<Record<string, string>>(db, "starts")) ?? {};
+
+/** Remember to turn a plug on at the next UK midnight. Returns when that is. */
+export async function delayStart(db: D1Database, device: string, now: Date): Promise<string> {
+  const at = iso(nextMidnight(now));
+  await saveSetting(db, "starts", { ...(await loadStarts(db)), [device]: at });
+  await logEvent(db, device, "switch", "Will turn on at midnight", { at }, now);
+  return at;
+}
+
+/** Forget a plug's delayed start, saying why in its log. False, and nothing done, if it has none. */
+export async function endStart(db: D1Database, device: string, kind: string, summary: string, now: Date): Promise<boolean> {
+  const { [device]: at, ...others } = await loadStarts(db);
+  if (at === undefined) return false;
+  await saveSetting(db, "starts", others);
+  await logEvent(db, device, kind, summary, { at }, now);
+  return true;
+}
+
 export async function renameDevice(db: D1Database, input: unknown): Promise<Device> {
   need(input && typeof input === "object", "body must be an object");
   const { id, name } = input as Record<string, unknown>;
@@ -189,12 +209,13 @@ const summary = ({ status, ...device }: Device) => ({ ...device, metrics: metric
 
 /** Everything the home page shows: each device's latest values, and the heating with its last day. */
 export async function homeView(db: D1Database, now: Date) {
-  const [rows, heating, state] = await Promise.all([db.prepare("SELECT * FROM devices ORDER BY first_seen, id").all<DeviceRow>(), loadHeating(db), loadHeatingState(db)]);
+  const [rows, heating, state, starts] = await Promise.all([db.prepare("SELECT * FROM devices ORDER BY first_seen, id").all<DeviceRow>(), loadHeating(db), loadHeatingState(db), loadStarts(db)]);
   const from = iso(new Date(now.getTime() - 24 * HOUR_MS));
   const to = iso(now);
   return {
     now: to,
     devices: rows.results.map((row) => summary(toDevice(row))),
+    starts,
     heating: {
       settings: heating,
       state,

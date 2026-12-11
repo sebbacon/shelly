@@ -11,8 +11,9 @@
 //   POST /api/heating/mode    turn the heating off, or back to automatic
 //   POST /api/heating/boost   heat for N minutes regardless
 //   POST /api/switch          turn a switch on or off by hand (not the boiler's: the thermostat owns that)
+//   POST /api/switch/delay    turn a plug off now and on at midnight UK time, or cancel that
 //   GET  /api/readings?device=&metric=&from=&to=  raw history, for other apps (Bearer API_TOKEN, or the site login)
-//   cron */5 * * * *          run the thermostat, renewing the boiler's auto-off timer
+//   cron */5 * * * *          run the thermostat, renewing the boiler's auto-off timer, and carry out delayed starts
 //   GET/POST /login, /logout  sign-in form; one-year session cookie
 //   everything else           static pages from web/ (/, /device, /settings)
 //
@@ -70,14 +71,43 @@ async function heatingChange(env: Env, change: () => Promise<unknown>): Promise<
   });
 }
 
+/** The id of a device that may be switched by hand: one that has connected and is not the thermostat's. */
+async function manualDevice(env: Env, device: unknown): Promise<string> {
+  if (typeof device !== "string" || !(await getDevice(env.DB, device))) throw new BadRequest("no such device");
+  if (device === (await loadHeating(env.DB)).switch) throw new BadRequest("The thermostat controls this switch; use the heating controls");
+  return device;
+}
+
+/** Tell a switch to turn on or off. False if it is not connected. */
+async function setSwitch(env: Env, device: string, on: boolean): Promise<boolean> {
+  return ((await (await hub(env, "/command", { device, method: "Switch.Set", params: { id: 0, on } })).json()) as { sent: boolean }).sent;
+}
+
+const notConnected = () => error(503, "The device is not connected");
+
 async function manualSwitch(request: Request, env: Env): Promise<Response> {
   return validated(async () => {
-    const { device, on } = (await request.json()) as Record<string, unknown>;
-    if (typeof device !== "string" || !(await getDevice(env.DB, device))) throw new BadRequest("no such device");
+    const { device: named, on } = (await request.json()) as Record<string, unknown>;
+    const device = await manualDevice(env, named);
     if (typeof on !== "boolean") throw new BadRequest("on must be true or false");
-    if (device === (await loadHeating(env.DB)).switch) throw new BadRequest("The thermostat controls this switch; use the heating controls");
-    const { sent } = (await (await hub(env, "/command", { device, method: "Switch.Set", params: { id: 0, on } })).json()) as { sent: boolean };
-    return sent ? json({ sent }) : error(503, "The device is not connected");
+    if (!(await setSwitch(env, device, on))) return notConnected();
+    await hub(env, "/cancel", { device, summary: "Delayed start cancelled: switched by hand" });
+    return json({ sent: true });
+  });
+}
+
+/** Turn a plug off now, to be turned on at midnight by the cron; or cancel that, leaving the plug as it is. */
+async function delayedStart(request: Request, env: Env): Promise<Response> {
+  return validated(async () => {
+    const { device: named, delay } = (await request.json()) as Record<string, unknown>;
+    const device = await manualDevice(env, named);
+    if (typeof delay !== "boolean") throw new BadRequest("delay must be true or false");
+    if (!delay) {
+      await hub(env, "/cancel", { device, summary: "Delayed start cancelled" });
+      return json({ at: null });
+    }
+    const { at } = (await (await hub(env, "/delay", { device })).json()) as { at: string | null };
+    return at ? json({ at }) : notConnected();
   });
 }
 
@@ -118,6 +148,7 @@ export default {
     if (route === "POST /api/heating/mode") return heatingChange(env, async () => setMode(env.DB, ((await request.json()) as { mode: unknown }).mode));
     if (route === "POST /api/heating/boost") return heatingChange(env, async () => setBoost(env.DB, ((await request.json()) as { minutes: unknown }).minutes, new Date()));
     if (route === "POST /api/switch") return manualSwitch(request, env);
+    if (route === "POST /api/switch/delay") return delayedStart(request, env);
     if (pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
     return env.ASSETS.fetch(request);
   },

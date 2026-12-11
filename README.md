@@ -35,11 +35,22 @@ The Worker decides (`worker/thermostat.ts`), on every reading from the sensor an
 
 "On" is sent to the boiler switch as `Switch.Set` with `toggle_after` (15 minutes to start with) and renewed on every check. So the switch needs no script, and if the Worker, Cloudflare or the house's internet goes away, **the boiler turns itself off when the timer runs out and stays off until they are back**. There is no fallback that heats without the Worker.
 
+### Plugs
+
+Any switch that is not the boiler's has two buttons on its panel on the home page:
+
+- **Turn on / Turn off**, at once.
+- **Start at midnight**: the plug is turned off now and on again at the next 00:00 UK time. This is for an appliance that carries on when its power comes back: set it going, press the button, and it runs after midnight. Until then the panel shows "Turns on at 00:00", with "Turn on now" and "Cancel". Switching the plug by hand, on the site or at its own button, cancels the start.
+
+A plug with a coloured light (the Plus Plug UK) shows the wait: its "off" colour is set to **blue while a start is waiting and red otherwise**, so at the plug green is on, red is off, and blue is off until midnight. This needs the plug's light in its on/off mode (`leds.mode: "switch"` in `PLUGUK_UI.SetConfig`), which was set by hand. The colour is sent again whenever the plug connects.
+
+The pending start is kept in the Worker (D1 `settings`, key `starts`) and carried out by the 5-minute cron, so **it needs the Worker and the house's internet at midnight**. If the plug is not connected then, it is tried on each check until 04:00 and then abandoned, with a line in the plug's log.
+
 Settings (which sensor and switch, temperatures, hours, timer, distrust limit) are on the Settings page and stored in D1. The thermostat does nothing until a sensor and a switch are chosen there.
 
 ### Pages
 
-- **Home** (`/`): the heating (state, why, the last day's temperature with the boiler's on periods, boost and off), and a panel per device.
+- **Home** (`/`): the heating (state, why, the last day's temperature with the boiler's on periods, boost and off), and a panel per device, with the plugs' buttons.
 - **Device** (`/device?id=…`): every value the device reports, a chart of each over 24 hours, 7 days or 30 days (hourly averages past two days), its log with a filter, its full last status, and a field to name it.
 - **Settings** (`/settings`): the thermostat, and how to connect a device.
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker, { HomeHub, type Env } from "../index";
 import { loadHeatingState } from "../store";
 import { NOW, SENSOR, sensorStatus, SWITCH, switchStatus, testDb } from "./db";
@@ -236,6 +236,58 @@ describe("switching by hand", () => {
     await connect(switchStatus(false));
     expect((await post(env, "/api/switch", { device: "nope", on: true })).status).toBe(400);
     expect((await post(env, "/api/switch", { device: SWITCH, on: "yes" })).status).toBe(400);
+  });
+});
+
+describe("starting at midnight", () => {
+  const starts = async (env: Env) => ((await (await get(env, "/api/home")).json()) as { starts: object }).starts;
+  afterEach(() => void vi.useRealTimers());
+
+  it("turns the plug off now and remembers to start it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const { env, connect } = rig();
+    const plug = await connect(switchStatus(true));
+    expect(await (await post(env, "/api/switch/delay", { device: SWITCH, delay: true })).json()).toEqual({ at: "2026-12-04T00:00:00Z" });
+    expect(setSwitch(plug)).toEqual([{ id: 0, on: false }]);
+    expect(await starts(env)).toEqual({ [SWITCH]: "2026-12-04T00:00:00Z" });
+  });
+  it("is carried out by the cron", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const { env, connect } = rig();
+    const plug = await connect(switchStatus(false));
+    await post(env, "/api/switch/delay", { device: SWITCH, delay: true });
+    vi.setSystemTime(new Date("2026-12-04T00:00:20Z"));
+    await worker.scheduled({} as ScheduledController, env);
+    expect(setSwitch(plug).at(-1)).toEqual({ id: 0, on: true });
+    expect(await starts(env)).toEqual({});
+  });
+  it("can be cancelled, even while the plug is not connected", async () => {
+    const { env, sockets, connect } = rig();
+    await connect(switchStatus(false));
+    await post(env, "/api/switch/delay", { device: SWITCH, delay: true });
+    sockets.length = 0;
+    expect(await (await post(env, "/api/switch/delay", { device: SWITCH, delay: false })).json()).toEqual({ at: null });
+    expect(await starts(env)).toEqual({});
+  });
+  it("is cancelled by switching the plug by hand", async () => {
+    const { env, connect } = rig();
+    await connect(switchStatus(false));
+    await post(env, "/api/switch/delay", { device: SWITCH, delay: true });
+    await post(env, "/api/switch", { device: SWITCH, on: false });
+    expect(await starts(env)).toEqual({});
+  });
+  it("is not set if the plug cannot be turned off first", async () => {
+    const { env, sockets, connect } = rig();
+    await connect(switchStatus(true));
+    sockets.length = 0;
+    expect((await post(env, "/api/switch/delay", { device: SWITCH, delay: true })).status).toBe(503);
+    expect(await starts(env)).toEqual({});
+  });
+  it("is refused for the boiler's switch, an unknown device, or without saying which way", async () => {
+    const { env } = await heatingRig();
+    expect((await post(env, "/api/switch/delay", { device: SWITCH, delay: true })).status).toBe(400);
+    expect((await post(env, "/api/switch/delay", { device: "nope", delay: true })).status).toBe(400);
+    expect((await post(env, "/api/switch/delay", { device: SENSOR, delay: "yes" })).status).toBe(400);
   });
 });
 
