@@ -20,4 +20,14 @@ export default [
       "no-console": "off",
     },
   },
+  {
+    files: ["tests/**/*.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: {
+        URL: "readonly",
+      },
+    },
+  },
 ];

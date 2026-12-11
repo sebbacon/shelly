@@ -8,6 +8,7 @@
     "eslint": "^9.13.0"
   },
   "scripts": {
-    "lint": "eslint switch_script.js"
+    "lint": "eslint switch_script.js tests/",
+    "test": "node --test \"tests/*.test.js\""
   }
 }

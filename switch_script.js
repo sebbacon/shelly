@@ -22,83 +22,63 @@ function isWithinActiveHours() {
   return isActive;
 }
 
-function handleResponse(result, code, body) {
-  // log everything so we can see the real shape of the callback
-  try {
-    print("CALLBACK ARGS:", JSON.stringify({ result: result, code: code, body: body }));
-  } catch (e) {
-    print("CALLBACK ARGS (non-serialisable)", result, code, body, e);
+function boilerIsOn() {
+  return Shelly.getComponentStatus("switch:" + config.switchId).output;
+}
+
+function setBoiler(on) {
+  print("Turning switch", on ? "ON" : "OFF");
+  Shelly.call("Switch.Set", { id: config.switchId, on: on });
+}
+
+// Extract the sensor temperature from an HTTP.POST callback, throwing on anything unexpected.
+// The cloud replies with {"isok": true, "data": {"device_status": {"temperature:0": {"tC": 19.7}}}}
+function readTemperature(result, errorCode, errorMessage) {
+  if (errorCode !== 0) {
+    throw new Error("HTTP.POST failed: " + errorCode + " " + errorMessage);
   }
+  if (result.code !== 200) {
+    throw new Error("Cloud returned HTTP " + result.code + ": " + result.body);
+  }
+  let response = JSON.parse(result.body);
+  if (!response.isok) {
+    throw new Error("Cloud reported failure: " + result.body);
+  }
+  let temp = response.data.device_status["temperature:0"].tC;
+  if (typeof temp !== "number") {
+    throw new Error("No temperature in cloud response: " + result.body);
+  }
+  return temp;
+}
 
-  // normalise where the response text lives
-  let text = body || (result && (result.body || result.text)) || result;
-  print("Raw response text:", text);
-
+function handleResponse(result, errorCode, errorMessage) {
+  // An uncaught error aborts the whole script, which would leave the boiler stuck in its
+  // current state, so this is the one place errors are caught: log loudly and wait for the next check
   try {
-    let rpc;
-    if (typeof text === "string") {
-      try {
-        rpc = JSON.parse(text);
-      } catch (parseError) {
-        print("Failed to parse cloud response", parseError);
-        return;
-      }
-    } else {
-      rpc = text;
-    }
-    if (!rpc) {
-      print("Empty/invalid rpc");
-      return;
-    }
+    let temp = readTemperature(result, errorCode, errorMessage);
+    let isOn = boilerIsOn();
+    print("Got temp:", temp, "Boiler on?", isOn);
 
-    // adapt to actual cloud payload shape
-    print("rpc keys:", Object.keys(rpc));
-    if (!rpc.isok && !rpc.success) {
-      print("API reported failure:", JSON.stringify(rpc));
-      return;
-    }
-
-    // try to find temperature in a couple of likely places
-    let temp;
-    if (rpc.data && rpc.data.device_status && rpc.data.device_status["temperature:0"]) {
-      temp = rpc.data.device_status["temperature:0"].tC;
-    } else if (rpc.device && rpc.device.temperature) {
-      temp = rpc.device.temperature;
-    } else if (rpc.temperature) {
-      temp = rpc.temperature;
-    }
-    if (typeof temp === "undefined") {
-      print("Temperature not found in response");
-      return;
-    }
-
-    print("Got temp:", temp);
-
-    let switchStatus = Shelly.getComponentStatus("switch:" + config.switchId);
-    print("Got switch status:", JSON.stringify(switchStatus));
-    let isOn = !!(switchStatus && switchStatus.output);
-
-    let activeHours = isWithinActiveHours();
-
-    if (!activeHours && isOn) {
-      print("Outside active hours, turning switch OFF");
-      Shelly.call("Switch.Set", { id: config.switchId, on: false });
-      return;
-    }
-
-    if (temp <= config.minTemp && !isOn && activeHours) {
-      print("Turning switch ON");
-      Shelly.call("Switch.Set", { id: config.switchId, on: true });
+    if (temp <= config.minTemp && !isOn) {
+      setBoiler(true);
     } else if (temp >= config.maxTemp && isOn) {
-      print("Turning switch OFF");
-      Shelly.call("Switch.Set", { id: config.switchId, on: false });
+      setBoiler(false);
     }
   } catch (e) {
-    print("Error processing response:", e);
+    print("ERROR:", e);
   }
 }
 
 function checkTemperature() {
+  // Enforced locally, so the boiler still goes off for the night when the cloud is unreachable
+  if (!isWithinActiveHours()) {
+    if (boilerIsOn()) {
+      print("Outside active hours");
+      setBoiler(false);
+    }
+    return;
+  }
+
   print("Checking temperature via cloud API...");
   Shelly.call("HTTP.POST", {
     url: config.server + "/device/status",

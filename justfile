@@ -5,6 +5,7 @@ clean:
 
 test:
 	. .venv/bin/activate && pytest
+	npm test
 
 coverage:
 	. .venv/bin/activate && pytest --cov --cov-report=term-missing
