@@ -37,10 +37,10 @@ The Worker decides (`worker/thermostat.ts`), on every reading from the sensor an
 
 ### Plugs
 
-Any switch that is not the boiler's has two buttons on its panel on the home page:
+Any switch that is not the boiler's has two controls on its tile on the home page:
 
-- **Turn on / Turn off**, at once.
-- **Start at midnight**: the plug is turned off now and on again at the next 00:00 UK time. This is for an appliance that carries on when its power comes back: set it going, press the button, and it runs after midnight. Until then the panel shows "Turns on at 00:00", with "Turn on now" and "Cancel". Switching the plug by hand, on the site or at its own button, cancels the start.
+- **A toggle**, sized for a thumb, that turns it on or off at once.
+- **On at midnight**: the plug is turned off now and on again at the next 00:00 UK time. This is for an appliance that carries on when its power comes back: set it going, press the button, and it runs after midnight. Until then the tile shows "On at 00:00" with "Cancel"; the toggle turns it on now. Switching the plug by hand, on the site or at its own button, cancels the start.
 
 A plug with a coloured light (the Plus Plug UK) shows the wait: its "off" colour is set to **blue while a start is waiting and red otherwise**, so at the plug green is on, red is off, and blue is off until midnight. This needs the plug's light in its on/off mode (`leds.mode: "switch"` in `PLUGUK_UI.SetConfig`), which was set by hand. The colour is sent again whenever the plug connects.
 
@@ -50,9 +50,13 @@ Settings (which sensor and switch, temperatures, hours, timer, distrust limit) a
 
 ### Pages
 
-- **Home** (`/`): the heating (state, why, the last day's temperature with the boiler's on periods, boost and off), and a panel per device, with the plugs' buttons.
+- **Home** (`/`): a small tile per device (its main value, a dot for whether it is connected, and the plugs' toggles), then the heating (state, why, the last day's temperature indoors and outdoors with the boiler's on periods, boost and off).
 - **Device** (`/device?id=…`): every value the device reports, a chart of each over 24 hours, 7 days or 30 days (hourly averages past two days), its log with a filter, its full last status, and a field to name it.
-- **Settings** (`/settings`): the thermostat, and how to connect a device.
+- **Settings** (`/settings`): the thermostat, the house's position for the outdoor temperature, and how to connect a device.
+
+The outdoor temperature comes from [Open-Meteo](https://open-meteo.com) (free, no key), once a latitude and longitude are saved on the Settings page. Only 0.1 of a degree (about 10 km) is kept and sent. The cron fetches the current temperature each quarter of an hour, with the last 24 hours' hourly values to fill any gap, and keeps them in `readings` under the device id `outdoor` (metric `temperature`), so `/api/readings` serves them too. The thermostat takes no notice of it. If Open-Meteo fails, that cron run fails in the Worker's logs after the thermostat has run, and the chart's outdoor line stops until it answers again.
+
+The site can be pinned to a phone's home screen (Share, then "Add to Home Screen"): it has an icon and a web app manifest, which are served without signing in.
 
 Sign-in is one shared password at `/login`, remembered for a year. Scripts can send it with HTTP Basic auth.
 

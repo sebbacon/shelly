@@ -9,6 +9,7 @@
   --text-secondary: #52514e;
   --text-muted: #7a7974;
   --s-line: #2a78d6;
+  --s-other: #7d8a99;
   --s-heat: #eb6834;
   --band-heat: #fdeee6;
   --good: #1baf7a;
@@ -25,6 +26,7 @@
     --text-secondary: #c3c2b7;
     --text-muted: #8f8e86;
     --s-line: #3987e5;
+    --s-other: #8793a1;
     --s-heat: #d95926;
     --band-heat: #33221a;
     --good: #199e70;
@@ -49,12 +51,39 @@ a { color: inherit; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
 .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
 .error { border-color: var(--serious); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
-.grid .card { margin: 0; display: flex; flex-direction: column; gap: 12px; }
-.grid .card-head { flex-wrap: nowrap; margin: 0; }
-.grid h2 { overflow-wrap: anywhere; }
+/* The home page's devices: small tiles, two across on a phone. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; min-width: 0; }
+.tile-top { display: flex; justify-content: space-between; align-items: center; min-height: 40px; margin-bottom: 8px; }
+.tile-icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--grid); color: var(--text-secondary); flex: none; }
+.tile-icon { position: relative; }
+/* Connected (green), not heard from for hours (red), or between a battery sensor's reports (grey). */
+.dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-muted); border: 2px solid var(--surface-1); }
+.dot.ok { background: var(--good); }
+.dot.warn { background: var(--serious); }
+.tile.on:not(.heat) .dot.ok { background: var(--surface-1); border-color: var(--good); }
+.tile-icon svg { width: 22px; height: 22px; }
+.tile.on .tile-icon { background: var(--good); color: #fff; }
+.tile.on.heat .tile-icon { background: var(--s-heat); }
+.tile h2 { font-size: 14px; font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
+.tile h2 a { text-decoration: none; }
+.tile-value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tile-value small { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
+.tile .sub { font-size: 12.5px; min-height: 18px; }
+.tile-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: auto; padding-top: 10px; }
+.tile-foot .btn { padding: 7px 10px; font-size: 12.5px; }
+/* An on/off switch sized for a thumb: the padding makes the target 64 by 48. */
+.toggle { appearance: none; border: 0; background: transparent; padding: 8px 0 8px 8px; margin: -8px 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.toggle i { display: block; width: 56px; height: 32px; border-radius: 16px; background: var(--text-muted); position: relative; transition: background 0.15s; }
+.toggle i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.15s; }
+.toggle[aria-checked="true"] i { background: var(--good); }
+.toggle[aria-checked="true"] i::after { transform: translateX(24px); }
+.toggle:disabled { opacity: 0.4; cursor: default; }
+.toggle:focus-visible i { outline: 2px solid var(--s-line); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .toggle i, .toggle i::after { transition: none; } }
 .status { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin: 0 0 2px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px 16px; }
+.status small { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--text-secondary); margin-left: 6px; }
 .fact .label { color: var(--text-secondary); font-size: 12.5px; }
 .fact .value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .fact .value small { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
@@ -104,3 +133,8 @@ ol.steps { padding-left: 20px; color: var(--text-secondary); }
 ol.steps li { margin-bottom: 6px; }
 #charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px; margin-bottom: 16px; }
 #charts .card { margin: 0; }
+/* On a touch screen every button is tall enough for a thumb. */
+@media (pointer: coarse) {
+  .btn, .seg button, .tile-foot .btn { padding: 11px 14px; }
+  .nav a { padding: 12px 14px; }
+}

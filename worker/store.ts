@@ -184,6 +184,36 @@ export async function endStart(db: D1Database, device: string, kind: string, sum
   return true;
 }
 
+/** The id the outdoor temperature's readings are kept under; it is not a device. */
+export const OUTDOOR = "outdoor";
+
+export interface Location {
+  lat: number;
+  lon: number;
+}
+
+/** Where the house is, to 0.1 of a degree, for the outdoor temperature. Null until the settings page saves it. */
+export const loadLocation = (db: D1Database) => setting<Location>(db, "location");
+
+/**
+ * Save where the house is, or null for nowhere. Only 0.1 of a degree (about 10 km) is kept, as
+ * that is all the weather service needs to be told. The temperatures of the old place are deleted.
+ */
+export async function saveLocation(db: D1Database, input: unknown): Promise<Location | null> {
+  need(input === null || (typeof input === "object" && "lat" in input && "lon" in input), "location must be null or have lat and lon");
+  let location: Location | null = null;
+  if (input !== null) {
+    const { lat, lon } = input as Record<string, unknown>;
+    need(typeof lat === "number" && Math.abs(lat) <= 90, "lat must be -90 to 90");
+    need(typeof lon === "number" && Math.abs(lon) <= 180, "lon must be -180 to 180");
+    const tenth = (n: number) => Math.round(n * 10) / 10 || 0;
+    location = { lat: tenth(lat), lon: tenth(lon) };
+  }
+  await saveSetting(db, "location", location);
+  await db.prepare("DELETE FROM readings WHERE device = ?").bind(OUTDOOR).run();
+  return location;
+}
+
 export async function renameDevice(db: D1Database, input: unknown): Promise<Device> {
   need(input && typeof input === "object", "body must be an object");
   const { id, name } = input as Record<string, unknown>;
@@ -207,21 +237,24 @@ export async function readings(db: D1Database, device: string, metric: string, f
 
 const summary = ({ status, ...device }: Device) => ({ ...device, metrics: metrics(status) });
 
-/** Everything the home page shows: each device's latest values, and the heating with its last day. */
+/** Everything the home page shows: each device's latest values, and the heating with its last day, indoors and out. */
 export async function homeView(db: D1Database, now: Date) {
-  const [rows, heating, state, starts] = await Promise.all([db.prepare("SELECT * FROM devices ORDER BY first_seen, id").all<DeviceRow>(), loadHeating(db), loadHeatingState(db), loadStarts(db)]);
+  const [rows, heating, state, starts, location] = await Promise.all([db.prepare("SELECT * FROM devices ORDER BY first_seen, id").all<DeviceRow>(), loadHeating(db), loadHeatingState(db), loadStarts(db), loadLocation(db)]);
   const from = iso(new Date(now.getTime() - 24 * HOUR_MS));
   const to = iso(now);
   return {
     now: to,
     devices: rows.results.map((row) => summary(toDevice(row))),
     starts,
+    location,
     heating: {
       settings: heating,
       state,
       temperature: heating.sensor ? await latest(db, heating.sensor, "temperature") : null,
+      outdoor: await latest(db, OUTDOOR, "temperature"),
       chart: {
         from,
+        outdoor: await readings(db, OUTDOOR, "temperature", from, to),
         temperature: heating.sensor ? await readings(db, heating.sensor, "temperature", from, to) : [],
         output: heating.switch ? await readings(db, heating.switch, "output", from, to, true) : [],
       },

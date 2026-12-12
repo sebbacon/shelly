@@ -62,3 +62,10 @@ export const plugStatus = (output: boolean) =>
   JSON.stringify({ src: PLUG, dst: "ws", method: "NotifyFullStatus", params: { ts: 1.5, pluguk_ui: {}, "switch:0": { id: 0, source: "init", output, apower: 0, voltage: 238.7 } } });
 
 export const switchChange = (output: boolean, source = "WS_in") => JSON.stringify({ src: SWITCH, dst: "ws", method: "NotifyStatus", params: { ts: 2.5, "switch:0": { id: 0, output, source } } });
+
+/** Open-Meteo's reply: the temperature of each hour up to the one `now` falls in, the last also being the current one. */
+export function weatherReply(now: Date, temps: number[]): Response {
+  const hour = Math.floor(now.getTime() / 3_600_000) * 3600;
+  const time = temps.map((_, i) => hour - (temps.length - 1 - i) * 3600);
+  return Response.json({ current: { time: hour, interval: 900, temperature_2m: temps.at(-1) }, hourly: { time, temperature_2m: temps } });
+}

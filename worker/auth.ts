@@ -66,6 +66,7 @@ function loginPage(next: string, failed: boolean, status = 200): Response {
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Home</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <style>
 :root { color-scheme: light dark; --page:#f4f3f0; --card:#fcfcfb; --border:#e3e2de; --text:#0b0b0b; --muted:#52514e; --accent:#2a78d6; }
 @media (prefers-color-scheme: dark) { :root { --page:#121211; --card:#1a1a19; --border:#2e2e2c; --text:#f0efec; --muted:#c3c2b7; --accent:#3987e5; } }

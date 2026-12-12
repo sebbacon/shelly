@@ -117,14 +117,15 @@ function onPeriods(points, t0, t1) {
  * A time chart in `box`: one line (points: [iso, value]), optionally over shaded periods (bands:
  * [startMs, endMs]) and dashed reference values (refs). With no points, only the bands are drawn,
  * as a strip: that is how an on/off history is shown. Hovering shows the nearest value.
+ * `other` is a second, thinner line on the same scale: { points, label }.
  */
-function timeChart(box, { points = [], t0, t1, unit = "", digits = 1, bands = [], bandLabel = "On", refs = [] }) {
+function timeChart(box, { points = [], t0, t1, unit = "", digits = 1, bands = [], bandLabel = "On", refs = [], other = { points: [] } }) {
   const strip = !points.length;
   const W = Math.max(box.clientWidth, 280), H = strip ? 54 : 200, m = { l: strip ? 8 : 44, r: 8, t: 8, b: 22 };
   box.innerHTML = "";
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img" }, box);
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
-  const values = [...points.map((p) => p[1]), ...refs];
+  const values = [...points.map((p) => p[1]), ...other.points.map((p) => p[1]), ...refs];
   const pad = strip ? 0 : Math.max((Math.max(...values) - Math.min(...values)) * 0.1, 0.5);
   const axis = strip ? { ticks: [0, 1], digits: 0 } : niceTicks(Math.min(...values) - pad, Math.max(...values) + pad);
   const lo = axis.ticks[0], hi = axis.ticks.at(-1);
@@ -149,6 +150,9 @@ function timeChart(box, { points = [], t0, t1, unit = "", digits = 1, bands = []
   }
 
   const pts = points.map(([at, v]) => [Date.parse(at), v]);
+  const others = other.points.map(([at, v]) => [Date.parse(at), v]);
+  const nearest = (list, t) => list.reduce((best, p) => (Math.abs(p[0] - t) < Math.abs(best[0] - t) ? p : best));
+  if (others.length) el("path", { d: others.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(""), fill: "none", stroke: css("--s-other"), "stroke-width": 1.5, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
   if (pts.length) el("path", { d: pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(""), fill: "none", stroke: css("--s-line"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
   if (pts.length === 1) el("circle", { cx: x(pts[0][0]), cy: y(pts[0][1]), r: 4, fill: css("--s-line") }, svg);
 
@@ -166,8 +170,9 @@ function timeChart(box, { points = [], t0, t1, unit = "", digits = 1, bands = []
       html = `<b>${when(t)}</b><span>${inBand ? bandLabel : "Off"}</span>`;
       cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t));
     } else {
-      const [pt, pv] = pts.reduce((best, p) => (Math.abs(p[0] - t) < Math.abs(best[0] - t) ? p : best));
+      const [pt, pv] = nearest(pts, t);
       html = `<b>${fmt(pv, digits)}${unit ? " " + unit : ""}</b><span>${when(pt)}${inBand ? " · " + bandLabel : ""}</span>`;
+      if (others.length) html += `<span><br>${other.label} ${fmt(nearest(others, pt)[1], digits)}${unit ? " " + unit : ""}</span>`;
       cross.setAttribute("x1", x(pt)); cross.setAttribute("x2", x(pt));
       dot.setAttribute("cx", x(pt)); dot.setAttribute("cy", y(pv)); dot.setAttribute("visibility", "visible");
     }

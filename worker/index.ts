@@ -10,18 +10,21 @@
 //   POST /api/heating         save the thermostat settings
 //   POST /api/heating/mode    turn the heating off, or back to automatic
 //   POST /api/heating/boost   heat for N minutes regardless
+//   POST /api/location        save where the house is, for the outdoor temperature (Open-Meteo)
 //   POST /api/switch          turn a switch on or off by hand (not the boiler's: the thermostat owns that)
 //   POST /api/switch/delay    turn a plug off now and on at midnight UK time, or cancel that
 //   GET  /api/readings?device=&metric=&from=&to=  raw history, for other apps (Bearer API_TOKEN, or the site login)
-//   cron */5 * * * *          run the thermostat, renewing the boiler's auto-off timer, and carry out delayed starts
+//   cron */5 * * * *          run the thermostat, renewing the boiler's auto-off timer, carry out delayed starts,
+//                             and fetch the outdoor temperature when a new one is due
 //   GET/POST /login, /logout  sign-in form; one-year session cookie
 //   everything else           static pages from web/ (/, /device, /settings)
 //
-// Everything except /login, /device/<token> and a Bearer-authorised /api/readings needs a session
+// Everything except /login, /device/<token>, the icons and a Bearer-authorised /api/readings needs a session
 // cookie, or HTTP Basic auth with DASHBOARD_PASSWORD.
 
 import { gate, passwordOk } from "./auth";
-import { BadRequest, deviceView, getDevice, homeView, loadHeating, readings, renameDevice, saveHeating, setBoost, setMode } from "./store";
+import { BadRequest, deviceView, getDevice, homeView, loadHeating, readings, renameDevice, saveHeating, saveLocation, setBoost, setMode } from "./store";
+import { recordOutdoor } from "./weather";
 
 export { HomeHub } from "./durable";
 
@@ -35,6 +38,9 @@ export interface Env {
   /** Lets another app read /api/readings. Until it is set, only a signed-in browser can. */
   API_TOKEN?: string;
 }
+
+/** The icons and web app manifest. A phone pinning the site asks for them without the session cookie, and they say nothing about the house. */
+const PUBLIC = new Set(["/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"]);
 
 const noStore = { headers: { "cache-control": "no-store" } };
 const error = (status: number, message: string) => Response.json({ error: message }, { status, ...noStore });
@@ -111,6 +117,13 @@ async function delayedStart(request: Request, env: Env): Promise<Response> {
   });
 }
 
+/** Save where the house is, and fetch its last day of outdoor temperatures at once so the chart has them. */
+async function changeLocation(request: Request, env: Env): Promise<Response> {
+  const location = await saveLocation(env.DB, await request.json());
+  await recordOutdoor(env.DB, new Date());
+  return json(location);
+}
+
 async function history(url: URL, env: Env): Promise<Response> {
   return validated(async () => {
     const [device, metric, from, to] = ["device", "metric", "from", "to"].map((name) => url.searchParams.get(name));
@@ -134,6 +147,8 @@ export default {
       return env.HUB.get(env.HUB.idFromName("home")).fetch(request);
     }
 
+    if (PUBLIC.has(pathname)) return env.ASSETS.fetch(request);
+
     const bearer = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
     const isApp = pathname === "/api/readings" && (await passwordOk(bearer, env.API_TOKEN));
     const denied = isApp ? null : await gate(request, env.DASHBOARD_PASSWORD);
@@ -147,6 +162,7 @@ export default {
     if (route === "POST /api/heating") return heatingChange(env, async () => saveHeating(env.DB, await request.json()));
     if (route === "POST /api/heating/mode") return heatingChange(env, async () => setMode(env.DB, ((await request.json()) as { mode: unknown }).mode));
     if (route === "POST /api/heating/boost") return heatingChange(env, async () => setBoost(env.DB, ((await request.json()) as { minutes: unknown }).minutes, new Date()));
+    if (route === "POST /api/location") return validated(async () => changeLocation(request, env));
     if (route === "POST /api/switch") return manualSwitch(request, env);
     if (route === "POST /api/switch/delay") return delayedStart(request, env);
     if (pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
@@ -156,5 +172,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     requireSecrets(env);
     console.log(`thermostat: ${await (await hub(env, "/tick")).text()}`);
+    // Last, so that a failed weather lookup fails this run noisily without holding up the heating.
+    if (await recordOutdoor(env.DB, new Date())) console.log("outdoor temperature fetched");
   },
 } satisfies ExportedHandler<Env>;

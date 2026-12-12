@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker, { HomeHub, type Env } from "../index";
 import { loadHeatingState } from "../store";
-import { NOW, SENSOR, sensorStatus, SWITCH, switchStatus, testDb } from "./db";
+import { NOW, SENSOR, sensorStatus, SWITCH, switchStatus, testDb, weatherReply } from "./db";
 
 const SITE = "https://home.example";
 
@@ -54,6 +54,11 @@ describe("sign-in", () => {
   });
   it("refuses API calls without a session", async () => {
     expect((await call(rig().env, "/api/home")).status).toBe(401);
+  });
+  it("serves the icons and web app manifest without a session, as a phone asks for them without one", async () => {
+    for (const path of ["/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"]) {
+      expect(await (await call(rig().env, path)).text()).toBe("static page");
+    }
   });
   it("serves pages once signed in", async () => {
     expect(await (await get(rig().env, "/")).text()).toBe("static page");
@@ -173,6 +178,44 @@ describe("the cron", () => {
   });
   it("fails loudly when a secret is missing", async () => {
     await expect(worker.scheduled({} as ScheduledController, rig({ DASHBOARD_PASSWORD: "" }).env)).rejects.toThrow("DASHBOARD_PASSWORD");
+  });
+});
+
+describe("the outdoor temperature", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const stubWeather = (temps: number[]) => vi.stubGlobal("fetch", vi.fn(async () => weatherReply(new Date(), temps)));
+  type Home = { location: unknown; heating: { outdoor: unknown; chart: { outdoor: unknown[] } } };
+  const home = async (env: Env) => (await (await get(env, "/api/home")).json()) as Home;
+
+  it("is on the home page from the moment a location is saved", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    stubWeather([2, 3.5]);
+    const { env } = rig();
+    expect(await (await post(env, "/api/location", { lat: 51.5074, lon: -0.1278 })).json()).toEqual({ lat: 51.5, lon: -0.1 });
+    const { location, heating } = await home(env);
+    expect(location).toEqual({ lat: 51.5, lon: -0.1 });
+    expect(heating.outdoor).toEqual({ at: "2026-12-03T10:00:00Z", value: 3.5 });
+    expect(heating.chart.outdoor).toEqual([["2026-12-03T09:00:00Z", 2], ["2026-12-03T10:00:00Z", 3.5]]);
+  });
+  it("is brought up to date by the cron", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    stubWeather([2]);
+    const { env } = rig();
+    await post(env, "/api/location", { lat: 51.5, lon: -0.1 });
+    vi.setSystemTime(new Date("2026-12-03T11:00:30Z"));
+    stubWeather([2, 4]);
+    await worker.scheduled({} as ScheduledController, env);
+    expect((await home(env)).heating.outdoor).toEqual({ at: "2026-12-03T11:00:00Z", value: 4 });
+  });
+  it("is absent while there is no location", async () => {
+    const { location, heating } = await home(rig().env);
+    expect([location, heating.outdoor, heating.chart.outdoor]).toEqual([null, null, []]);
+  });
+  it("refuses a location that is not on the globe", async () => {
+    expect((await post(rig().env, "/api/location", { lat: 200, lon: 0 })).status).toBe(400);
   });
 });
 

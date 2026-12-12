@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings · Home</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Home">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
 </head>
 <body>
 <div class="viz-root"><main>
@@ -27,6 +33,15 @@
     </form>
   </section>
   <section class="card">
+    <h2>Outdoor temperature</h2>
+    <p class="sub">With the house's position, the heating chart also shows the temperature outdoors, from <a href="https://open-meteo.com">Open-Meteo</a>. Only one decimal place (about 10 km) is kept and sent. Leave both empty for none.</p>
+    <form class="settings" id="location">
+      <label>Latitude<input name="lat" type="number" step="any" min="-90" max="90" inputmode="decimal" placeholder="51.5"></label>
+      <label>Longitude<input name="lon" type="number" step="any" min="-180" max="180" inputmode="decimal" placeholder="-0.1"></label>
+      <div style="align-self:end"><button class="btn primary">Save</button> <span class="muted" id="located"></span></div>
+    </form>
+  </section>
+  <section class="card">
     <h2>Connecting a Shelly</h2>
     <ol class="steps">
       <li>On the same network as the device, run <code>just connect &lt;the device's IP address&gt;</code> in the <code>shelly</code> repo. It points the device's outbound websocket at <code id="address"></code> and restarts it.</li>
@@ -41,7 +56,13 @@
 const form = $("heating");
 const NUMBERS = ["min_temp", "max_temp", "hold_minutes", "stale_minutes"];
 
-function fill({ devices, heating }) {
+function showPlace(place) {
+  $("location").elements.lat.value = place?.lat ?? "";
+  $("location").elements.lon.value = place?.lon ?? "";
+}
+
+function fill({ devices, heating, location: place }) {
+  showPlace(place);
   const options = '<option value="">None</option>' + devices.map((d) => `<option value="${esc(d.id)}">${esc(deviceName(d))}</option>`).join("");
   form.elements.sensor.innerHTML = form.elements.switch.innerHTML = options;
   for (const [key, value] of Object.entries(heating.settings)) if (form.elements[key]) form.elements[key].value = value ?? "";
@@ -56,6 +77,16 @@ form.addEventListener("submit", async (evt) => {
   try {
     await postJSON("/api/heating", body);
     $("saved").textContent = `Saved at ${time(Date.now())}`;
+  } catch (e) { showError(e); }
+});
+
+$("location").addEventListener("submit", async (evt) => {
+  evt.preventDefault();
+  const { lat, lon } = Object.fromEntries(new FormData(evt.target));
+  try {
+    if ((lat === "") !== (lon === "")) throw new Error("Give both the latitude and the longitude, or neither");
+    showPlace(await postJSON("/api/location", lat === "" ? null : { lat: Number(lat), lon: Number(lon) }));
+    $("located").textContent = `Saved at ${time(Date.now())}`;
   } catch (e) { showError(e); }
 });
 

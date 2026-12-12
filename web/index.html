@@ -5,19 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Home">
+<meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
 </head>
 <body>
 <div class="viz-root"><main>
   <div id="top"></div>
+  <section class="tiles" id="devices" aria-label="Devices"></section>
   <section class="card" id="heating" aria-live="polite"></section>
-  <section class="grid" id="devices"></section>
 </main></div>
 <script src="/common.js"></script>
 <script>
 let HOME;
 
 function renderHeating() {
-  const { settings, state, temperature, chart } = HOME.heating;
+  const { settings, state, temperature, outdoor, chart } = HOME.heating;
   const now = Date.parse(HOME.now);
   if (!settings.sensor || !settings.switch) {
     $("heating").innerHTML = `<h2>Heating</h2><p class="sub">The thermostat is idle until you choose its temperature sensor and boiler switch in <a href="/settings">Settings</a>.</p>`;
@@ -29,7 +35,7 @@ function renderHeating() {
     <div class="card-head">
       <div>
         <h2>Heating</h2>
-        <p class="status">${state ? (state.on ? "On" : "Off") : "Not checked yet"}${temperature ? ` · ${fmt(temperature.value)}°` : ""}</p>
+        <p class="status">${state ? (state.on ? "On" : "Off") : "Not checked yet"}${temperature ? ` · ${fmt(temperature.value)}°` : ""}${outdoor ? `<small> ${fmt(outdoor.value)}° outdoors</small>` : ""}</p>
         <div class="sub">${state ? `${esc(state.reason)}. Since ${when(state.since)}.` : ""}
           ${temperature ? `Temperature read ${ago(temperature.at, now)}.` : ""}</div>
         ${state?.problem ? `<p><span class="pill warn">${esc(state.problem)}</span></p>` : ""}
@@ -45,41 +51,60 @@ function renderHeating() {
     <div id="heating-chart"></div>
     <div class="legend">
       <span><i style="background:var(--s-line)"></i>Temperature, last 24 hours</span>
+      ${chart.outdoor.length ? '<span><i style="background:var(--s-other)"></i>Outdoors (Open-Meteo)</span>' : ""}
       <span><i class="band" style="background:var(--band-heat)"></i>Boiler on</span>
       <span><i class="dash"></i>Heat below ${settings.min_temp}°, stop at ${settings.max_temp}° (${settings.active_from} to ${settings.active_to})</span>
     </div>`;
   const t0 = Date.parse(chart.from);
   if (chart.temperature.length) {
-    timeChart($("heating-chart"), { points: chart.temperature, t0, t1: now, unit: "°C", bands: onPeriods(chart.output, t0, now), bandLabel: "boiler on", refs: [settings.min_temp, settings.max_temp] });
+    timeChart($("heating-chart"), { points: chart.temperature, t0, t1: now, unit: "°C", bands: onPeriods(chart.output, t0, now), bandLabel: "boiler on", refs: [settings.min_temp, settings.max_temp], other: { points: chart.outdoor, label: "Outdoors" } });
   } else {
     $("heating-chart").innerHTML = '<p class="empty">No temperature readings in the last 24 hours.</p>';
   }
+}
+
+const icon = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICONS = {
+  sensor: icon('<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v8"/>'),
+  boiler: icon('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2 0 2 .8 3 2 3.2 0-3-1-5 1-9z"/>'),
+  plug: icon('<path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>'),
+};
+
+/** "Humidity 52%", "Power 12.3 W": a metric in a tile's small print. */
+function smallPrint(key, value) {
+  const m = metricInfo(key);
+  return `${m.label} ${m.onOff ? (value ? "on" : "off") : fmt(value, m.digits) + (m.unit === "%" ? "%" : ` ${m.unit}`)}`;
 }
 
 function renderDevices() {
   const now = Date.parse(HOME.now);
   const { settings } = HOME.heating;
   $("devices").innerHTML = HOME.devices.map((d) => {
-    const role = d.id === settings.sensor ? "Thermostat sensor" : d.id === settings.switch ? "Boiler switch" : "";
-    const shown = HEADLINE.filter((key) => key in d.metrics);
-    const manual = "output" in d.metrics && d.id !== settings.switch;
+    const [lead, ...rest] = HEADLINE.filter((key) => key in d.metrics);
+    const hasSwitch = "output" in d.metrics;
+    const boiler = d.id === settings.switch;
+    const manual = hasSwitch && !boiler;
+    const on = hasSwitch && !!d.metrics.output;
     const startAt = HOME.starts[d.id];
     const offline = d.connected ? "" : "disabled";
     const id = esc(d.id);
-    return `<article class="card">
-      <div class="card-head" style="margin:0">
-        <div><h2><a href="/device?id=${encodeURIComponent(d.id)}">${esc(deviceName(d))}</a></h2>
-          <div class="sub">${esc([role, d.info?.app].filter(Boolean).join(" · ") || d.id)}</div></div>
-        ${connectionPill(d, now)}
+    const href = `/device?id=${encodeURIComponent(d.id)}`;
+    const name = esc(deviceName(d));
+    // A battery sensor only connects to report, so when a device is not connected say when it last was.
+    const quiet = !d.connected && now - Date.parse(d.last_seen) > 6 * 3_600_000;
+    const small = [...rest.map((key) => smallPrint(key, d.metrics[key])), d.connected ? "" : `heard ${ago(d.last_seen, now)}`].filter(Boolean);
+    return `<article class="tile${on ? " on" : ""}${boiler ? " heat" : ""}">
+      <div class="tile-top">
+        <a class="tile-icon" href="${href}" tabindex="-1" aria-hidden="true">${boiler ? ICONS.boiler : hasSwitch ? ICONS.plug : ICONS.sensor}<i class="dot ${d.connected ? "ok" : quiet ? "warn" : ""}"></i></a>
+        ${manual ? `<button class="toggle" role="switch" aria-checked="${on}" aria-label="${name}" data-switch="${id}" data-on="${!on}" ${offline}><i></i></button>`
+          : boiler || d.id === settings.sensor ? '<span class="pill">Thermostat</span>' : ""}
       </div>
-      <div class="facts">${shown.map((key) => `<div class="fact"><div class="label">${metricInfo(key).label}</div><div class="value">${metricValue(key, d.metrics[key])}</div></div>`).join("")
-        || '<span class="muted">Nothing reported yet.</span>'}</div>
-      <div class="acts">
-        <a class="btn" href="/device?id=${encodeURIComponent(d.id)}">History and log</a>
-        ${!manual ? "" : startAt
-          ? `<span class="pill">Turns on at ${time(startAt)}</span><button class="btn" data-switch="${id}" data-on="true" ${offline}>Turn on now</button><button class="btn" data-delay="${id}" data-on="false">Cancel</button>`
-          : `<button class="btn" data-switch="${id}" data-on="${!d.metrics.output}" ${offline}>Turn ${d.metrics.output ? "off" : "on"}</button><button class="btn" data-delay="${id}" data-on="true" ${offline} title="Turn off now, and on at midnight">Start at midnight</button>`}
-      </div>
+      <h2><a href="${href}">${name}</a></h2>
+      <div class="tile-value">${lead ? metricValue(lead, d.metrics[lead]) : "–"}</div>
+      <div class="sub">${lead ? "" : "Nothing reported yet. "}${small.join(" · ")}</div>
+      ${!manual ? "" : `<div class="tile-foot">${startAt
+          ? `<span class="pill">On at ${time(startAt)}</span><button class="btn" data-delay="${id}" data-on="false">Cancel</button>`
+          : `<button class="btn" data-delay="${id}" data-on="true" ${offline} title="Turn off now, and on at midnight">On at midnight</button>`}</div>`}
     </article>`;
   }).join("") || '<p class="empty">No device has connected yet. <a href="/settings">Settings</a> explains how to connect one.</p>';
 }
@@ -103,13 +128,17 @@ document.addEventListener("click", async (evt) => {
     else if (b.dataset.mode) HOME.heating = await postJSON("/api/heating/mode", { mode: b.dataset.mode });
     else if (b.dataset.switch || b.dataset.delay) {
       const on = b.dataset.on === "true";
+      if (b.role === "switch") b.setAttribute("aria-checked", on); // move at the touch; the reload below confirms it
       if (b.dataset.switch) await postJSON("/api/switch", { device: b.dataset.switch, on });
       else await postJSON("/api/switch/delay", { device: b.dataset.delay, delay: on });
       await new Promise((r) => setTimeout(r, 800)); // the device reports its new state over its websocket
       return await load();
     } else return;
     render();
-  } catch (e) { showError(e); }
+  } catch (e) {
+    render(); // put a toggle that did not take back where it was
+    showError(e);
+  }
 });
 
 load().catch(showError);
