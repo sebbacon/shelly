@@ -26,7 +26,7 @@ export interface HeatingState extends Decision {
 export type Point = [at: string, value: number];
 
 /** What a new site starts with, until the settings page saves something else. */
-export const INITIAL_HEATING: Heating = { sensor: null, switch: null, min_temp: 18, max_temp: 21.5, active_from: "07:00", active_to: "22:00", hold_minutes: 15, stale_minutes: 180, mode: "auto", boost_until: null };
+export const INITIAL_HEATING: Heating = { sensor: null, switch: null, min_temp: 18, max_temp: 21.5, active_from: "07:00", active_to: "22:00", hold_minutes: 15, stale_minutes: 180, mode: "auto", boost_until: null, pause_until: null };
 
 export class BadRequest extends Error {}
 
@@ -126,7 +126,7 @@ export async function loadHeating(db: D1Database): Promise<Heating> {
 export const loadHeatingState = (db: D1Database) => setting<HeatingState>(db, "heating_state");
 export const saveHeatingState = (db: D1Database, state: HeatingState) => saveSetting(db, "heating_state", state);
 
-/** Validate and save the settings page's form. The mode and any boost are left as they are. */
+/** Validate and save the settings page's form. The mode and any boost or pause are left as they are. */
 export async function saveHeating(db: D1Database, input: unknown): Promise<Heating> {
   need(input && typeof input === "object", "settings must be an object");
   const { sensor, switch: boiler, min_temp, max_temp, active_from, active_to, hold_minutes, stale_minutes } = input as Record<string, unknown>;
@@ -140,26 +140,31 @@ export async function saveHeating(db: D1Database, input: unknown): Promise<Heati
   // The thermostat renews "on" every 5 minutes; a shorter hold would let the boiler drop out between checks.
   need(Number.isInteger(hold_minutes) && (hold_minutes as number) >= 10 && (hold_minutes as number) <= 120, "hold_minutes must be 10 to 120");
   need(Number.isInteger(stale_minutes) && (stale_minutes as number) >= 30 && (stale_minutes as number) <= 1440, "stale_minutes must be 30 to 1440");
-  const { mode, boost_until } = await loadHeating(db);
-  const heating = { sensor, switch: boiler, min_temp, max_temp, active_from, active_to, hold_minutes, stale_minutes, mode, boost_until } as Heating;
+  const { mode, boost_until, pause_until } = await loadHeating(db);
+  const heating = { sensor, switch: boiler, min_temp, max_temp, active_from, active_to, hold_minutes, stale_minutes, mode, boost_until, pause_until } as Heating;
   await saveSetting(db, "heating", heating);
   return heating;
 }
 
-/** Turn the heating off, or back to the thermostat. Either way any boost ends. */
+/** Turn the heating off, or back to the thermostat. Either way any boost or pause ends. */
 export async function setMode(db: D1Database, mode: unknown): Promise<Heating> {
   need(mode === "auto" || mode === "off", 'mode must be "auto" or "off"');
-  const heating: Heating = { ...(await loadHeating(db)), mode, boost_until: null };
+  const heating: Heating = { ...(await loadHeating(db)), mode, boost_until: null, pause_until: null };
   await saveSetting(db, "heating", heating);
   return heating;
 }
 
-/** Heat for this many minutes from now whatever the thermostat says; 0 ends a boost. */
-export async function setBoost(db: D1Database, minutes: unknown, now: Date): Promise<Heating> {
+/**
+ * Override the thermostat for this many minutes from now, after which it takes over again:
+ * a boost heats and a pause stays off, whatever the temperature or hour. Setting one ends the
+ * other, and 0 minutes ends both.
+ */
+export async function setOverride(db: D1Database, kind: "boost" | "pause", minutes: unknown, now: Date): Promise<Heating> {
   need(Number.isInteger(minutes) && (minutes as number) >= 0 && (minutes as number) <= 240, "minutes must be 0 to 240");
   const current = await loadHeating(db);
   need(current.mode === "auto", "heating is turned off");
-  const heating: Heating = { ...current, boost_until: minutes ? iso(new Date(now.getTime() + (minutes as number) * 60_000)) : null };
+  const until = minutes ? iso(new Date(now.getTime() + (minutes as number) * 60_000)) : null;
+  const heating: Heating = { ...current, boost_until: kind === "boost" ? until : null, pause_until: kind === "pause" ? until : null };
   await saveSetting(db, "heating", heating);
   return heating;
 }

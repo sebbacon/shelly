@@ -29,7 +29,7 @@ function renderHeating() {
     $("heating").innerHTML = `<h2>Heating</h2><p class="sub">The thermostat is idle until you choose its temperature sensor and boiler switch in <a href="/settings">Settings</a>.</p>`;
     return;
   }
-  const boosting = state?.why === "boost";
+  const boosting = state?.why === "boost", pausing = state?.why === "pause";
   const off = settings.mode === "off";
   $("heating").innerHTML = `
     <div class="card-head">
@@ -41,7 +41,7 @@ function renderHeating() {
         ${state?.problem ? `<p><span class="pill warn">${esc(state.problem)}</span></p>` : ""}
       </div>
       <div class="acts">
-        ${boosting ? '<button class="btn" data-boost="0">Stop boost</button>'
+        ${boosting ? '<button class="btn" data-boost="0">Stop boost</button>' : pausing ? '<button class="btn" data-pause="0">Back to thermostat</button>'
           : `<button class="btn" data-boost="30" ${off ? "disabled" : ""}>Boost 30 min</button><button class="btn" data-boost="60" ${off ? "disabled" : ""}>Boost 1 h</button>`}
         <span class="seg" role="group" aria-label="Heating mode">
           <button data-mode="auto" aria-pressed="${!off}">Thermostat</button><button data-mode="off" aria-pressed="${off}">Off</button>
@@ -78,7 +78,9 @@ function smallPrint(key, value) {
 
 function renderDevices() {
   const now = Date.parse(HOME.now);
-  const { settings } = HOME.heating;
+  const { settings, state } = HOME.heating;
+  // A boost or pause in force, and when it ends: until then a tap on the boiler's tile cancels it.
+  const until = state?.why === "boost" ? settings.boost_until : state?.why === "pause" ? settings.pause_until : null;
   $("devices").innerHTML = HOME.devices.map((d) => {
     const [lead, ...rest] = HEADLINE.filter((key) => key in d.metrics);
     const hasSwitch = "output" in d.metrics;
@@ -92,15 +94,20 @@ function renderDevices() {
     const name = esc(deviceName(d));
     // A battery sensor only connects to report, so when a device is not connected say when it last was.
     const quiet = !d.connected && now - Date.parse(d.last_seen) > 6 * 3_600_000;
-    const small = [...rest.map((key) => smallPrint(key, d.metrics[key])), d.connected ? "" : `heard ${ago(d.last_seen, now)}`].filter(Boolean);
+    const heat = !boiler ? "" : until ? `Until ${time(until)}, then thermostat` : settings.mode === "off" ? "Heating turned off" : "Thermostat";
+    const small = [heat, ...rest.map((key) => smallPrint(key, d.metrics[key])), d.connected ? "" : `heard ${ago(d.last_seen, now)}`].filter(Boolean);
+    // What a tap does: switch a plug; on the boiler, override the thermostat for an hour, or end an override.
+    const act = manual ? `data-switch="${id}" data-on="${!on}" ${offline}` : boiler && settings.mode === "auto" ? `data-heat data-on="${!on}"` : "";
+    // The icon and the word On/Off are switches too; only the toggle is announced as one.
+    const tap = act ? `button type="button" tabindex="-1" aria-hidden="true" ${act}` : "div";
     return `<article class="tile${on ? " on" : ""}${boiler ? " heat" : ""}">
       <div class="tile-top">
-        <a class="tile-icon" href="${href}" tabindex="-1" aria-hidden="true">${boiler ? ICONS.boiler : hasSwitch ? ICONS.plug : ICONS.sensor}<i class="dot ${d.connected ? "ok" : quiet ? "warn" : ""}"></i></a>
-        ${manual ? `<button class="toggle" role="switch" aria-checked="${on}" aria-label="${name}" data-switch="${id}" data-on="${!on}" ${offline}><i></i></button>`
-          : boiler || d.id === settings.sensor ? '<span class="pill">Thermostat</span>' : ""}
+        <${tap} class="tile-icon">${boiler ? ICONS.boiler : hasSwitch ? ICONS.plug : ICONS.sensor}<i class="dot ${d.connected ? "ok" : quiet ? "warn" : ""}"></i></${tap.split(" ")[0]}>
+        ${act ? `<button class="toggle" role="switch" aria-checked="${on}" aria-label="${name}" ${act}><i></i></button>`
+          : d.id === settings.sensor ? '<span class="pill">Thermostat</span>' : ""}
       </div>
-      <h2><a href="${href}">${name}</a></h2>
-      <div class="tile-value">${lead ? metricValue(lead, d.metrics[lead]) : "–"}</div>
+      <div class="tile-name"><h2>${name}</h2><a class="more" href="${href}" aria-label="More about ${name}">More ›</a></div>
+      <${tap} class="tile-value">${lead ? metricValue(lead, d.metrics[lead]) : "–"}</${tap.split(" ")[0]}>
       <div class="sub">${lead ? "" : "Nothing reported yet. "}${small.join(" · ")}</div>
       ${!manual ? "" : `<div class="tile-foot">${startAt
           ? `<span class="pill">On at ${time(startAt)}</span><button class="btn" data-delay="${id}" data-on="false">Cancel</button>`
@@ -124,17 +131,30 @@ document.addEventListener("click", async (evt) => {
   const b = evt.target.closest("button");
   if (!b) return;
   try {
-    if (b.dataset.boost !== undefined) HOME.heating = await postJSON("/api/heating/boost", { minutes: +b.dataset.boost });
+    const flip = () => b.closest(".tile").querySelector(".toggle").setAttribute("aria-checked", b.dataset.on); // move at the touch; the reload confirms it
+    if (b.dataset.heat !== undefined) {
+      flip();
+      const { state } = HOME.heating;
+      const [kind, minutes] = state?.why === "boost" ? ["boost", 0] : state?.why === "pause" ? ["pause", 0] : state?.on ? ["pause", 60] : ["boost", 60];
+      HOME.heating = await postJSON(`/api/heating/${kind}`, { minutes });
+    } else if (b.dataset.boost !== undefined) HOME.heating = await postJSON("/api/heating/boost", { minutes: +b.dataset.boost });
+    else if (b.dataset.pause !== undefined) HOME.heating = await postJSON("/api/heating/pause", { minutes: +b.dataset.pause });
     else if (b.dataset.mode) HOME.heating = await postJSON("/api/heating/mode", { mode: b.dataset.mode });
     else if (b.dataset.switch || b.dataset.delay) {
       const on = b.dataset.on === "true";
-      if (b.role === "switch") b.setAttribute("aria-checked", on); // move at the touch; the reload below confirms it
-      if (b.dataset.switch) await postJSON("/api/switch", { device: b.dataset.switch, on });
-      else await postJSON("/api/switch/delay", { device: b.dataset.delay, delay: on });
+      if (b.dataset.switch) {
+        flip();
+        await postJSON("/api/switch", { device: b.dataset.switch, on });
+      } else await postJSON("/api/switch/delay", { device: b.dataset.delay, delay: on });
       await new Promise((r) => setTimeout(r, 800)); // the device reports its new state over its websocket
       return await load();
     } else return;
+    // The boiler reports its new state over its websocket; until the reload, show what it was just told.
+    const { settings, state } = HOME.heating;
+    const boiler = HOME.devices.find((d) => d.id === settings.switch);
+    if (boiler && state && !state.problem) boiler.metrics.output = +state.on;
     render();
+    setTimeout(() => load().catch(showError), 800);
   } catch (e) {
     render(); // put a toggle that did not take back where it was
     showError(e);

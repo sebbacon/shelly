@@ -28,10 +28,13 @@ Boiler switch┘ <── Switch.Set (RPC over the same socket) ──┘        
 The Worker decides (`worker/thermostat.ts`), on every reading from the sensor and every 5 minutes:
 
 1. Off, if the heating is turned off on the home page.
-2. On, during a boost (30 or 60 minutes from the home page), whatever the temperature or hour.
-3. Off outside the active hours.
-4. Off if the sensor's last reading is older than the "distrust" limit.
-5. On at or below the lower temperature, off at or above the upper one, and unchanged in between.
+2. Off, during a pause, whatever the temperature.
+3. On, during a boost, whatever the temperature or hour.
+4. Off outside the active hours.
+5. Off if the sensor's last reading is older than the "distrust" limit.
+6. On at or below the lower temperature, off at or above the upper one, and unchanged in between.
+
+A boost and a pause are how the boiler is switched by hand: each overrides the thermostat for a set time, after which the thermostat takes over again, and setting one ends the other. The boiler's tile on the home page has a toggle for this. A tap while the boiler is off boosts for an hour; a tap while it is on pauses for an hour; a tap during either ends it. The tile says "Until 13:30, then thermostat" meanwhile. The heating card also has boosts of 30 and 60 minutes, and an Off that lasts until it is switched back.
 
 "On" is sent to the boiler switch as `Switch.Set` with `toggle_after` (15 minutes to start with) and renewed on every check. So the switch needs no script, and if the Worker, Cloudflare or the house's internet goes away, **the boiler turns itself off when the timer runs out and stays off until they are back**. There is no fallback that heats without the Worker.
 
@@ -50,7 +53,7 @@ Settings (which sensor and switch, temperatures, hours, timer, distrust limit) a
 
 ### Pages
 
-- **Home** (`/`): a small tile per device (its main value, a dot for whether it is connected, and the plugs' toggles), then the heating (state, why, the last day's temperature indoors and outdoors with the boiler's on periods, boost and off).
+- **Home** (`/`): a small tile per device (its main value, a dot for whether it is connected, and a toggle on each plug and on the boiler; a tap on the icon or on the word On/Off does the same, and "More" leads to the device's page), then the heating (state, why, the last day's temperature indoors and outdoors with the boiler's on periods, boost and off).
 - **Device** (`/device?id=…`): every value the device reports, a chart of each over 24 hours, 7 days or 30 days (hourly averages past two days), its log with a filter, its full last status, and a field to name it.
 - **Settings** (`/settings`): the thermostat, the house's position for the outdoor temperature, and how to connect a device.
 

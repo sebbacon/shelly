@@ -19,6 +19,8 @@ export interface Heating {
   mode: "auto" | "off";
   /** Heat until this time whatever the temperature or hour, unless mode is "off". */
   boost_until: string | null;
+  /** Stay off until this time whatever the temperature. Set by hand, and never together with a boost. */
+  pause_until: string | null;
 }
 
 export interface Reading {
@@ -28,13 +30,16 @@ export interface Reading {
 
 export interface Decision {
   on: boolean;
-  why: "off" | "boost" | "hours" | "stale" | "cold" | "warm" | "between";
+  why: "off" | "pause" | "boost" | "hours" | "stale" | "cold" | "warm" | "between";
   reason: string;
 }
 
 /** output is whether the boiler switch is on now, or null if it has never said. */
 export function decide(heating: Heating, temperature: Reading | null, output: boolean | null, now: Date): Decision {
   if (heating.mode === "off") return { on: false, why: "off", reason: "Heating is turned off" };
+  if (heating.pause_until && Date.parse(heating.pause_until) > now.getTime()) {
+    return { on: false, why: "pause", reason: `Off until ${hhmm(new Date(heating.pause_until))}` };
+  }
   if (heating.boost_until && Date.parse(heating.boost_until) > now.getTime()) {
     return { on: true, why: "boost", reason: `Boost until ${hhmm(new Date(heating.boost_until))}` };
   }

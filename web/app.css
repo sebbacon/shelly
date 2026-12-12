@@ -66,7 +66,14 @@ a { color: inherit; }
 .tile.on .tile-icon { background: var(--good); color: #fff; }
 .tile.on.heat .tile-icon { background: var(--s-heat); }
 .tile h2 { font-size: 14px; font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
-.tile h2 a { text-decoration: none; }
+button.tile-icon, button.tile-value { appearance: none; border: 0; font-family: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button.tile-icon { padding: 0; }
+button.tile-value { background: transparent; color: inherit; padding: 0; text-align: left; align-self: flex-start; min-width: 64px; }
+button.tile-icon:disabled, button.tile-value:disabled { cursor: default; }
+.tile-name { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+/* The only way to a device's page; its padding makes a bigger target than the words. */
+.more { font-size: 12.5px; color: var(--text-secondary); text-decoration: none; padding: 8px 0 8px 10px; margin: -8px 0; white-space: nowrap; }
+.more:hover { color: var(--text-primary); }
 .tile-value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .tile-value small { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
 .tile .sub { font-size: 12.5px; min-height: 18px; }
@@ -77,6 +84,7 @@ a { color: inherit; }
 .toggle i { display: block; width: 56px; height: 32px; border-radius: 16px; background: var(--text-muted); position: relative; transition: background 0.15s; }
 .toggle i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); transition: transform 0.15s; }
 .toggle[aria-checked="true"] i { background: var(--good); }
+.tile.heat .toggle[aria-checked="true"] i { background: var(--s-heat); }
 .toggle[aria-checked="true"] i::after { transform: translateX(24px); }
 .toggle:disabled { opacity: 0.4; cursor: default; }
 .toggle:focus-visible i { outline: 2px solid var(--s-line); outline-offset: 2px; }
@@ -136,5 +144,6 @@ ol.steps li { margin-bottom: 6px; }
 /* On a touch screen every button is tall enough for a thumb. */
 @media (pointer: coarse) {
   .btn, .seg button, .tile-foot .btn { padding: 11px 14px; }
+  .more { padding: 12px 0 12px 14px; margin: -12px 0; }
   .nav a { padding: 12px 14px; }
 }

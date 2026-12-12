@@ -141,6 +141,29 @@ describe("heating controls", () => {
     expect((await (await post(env, "/api/heating/boost", { minutes: 0 })).json()) as object).toMatchObject({ settings: { boost_until: null }, state: { on: false } });
     expect(setSwitch(boiler)).toHaveLength(1); // the boiler never reported turning on, so there was nothing to turn off
   });
+  it("pause, which ends a boost, and end the pause", async () => {
+    const { env } = await heatingRig();
+    await post(env, "/api/heating/boost", { minutes: 30 });
+    expect((await (await post(env, "/api/heating/pause", { minutes: 60 })).json()) as object).toMatchObject({ settings: { boost_until: null }, state: { on: false, why: "pause" } });
+    expect((await (await post(env, "/api/heating/pause", { minutes: 0 })).json()) as object).toMatchObject({ settings: { pause_until: null }, state: { why: "between" } });
+  });
+  it("boost, which ends a pause", async () => {
+    const { env } = await heatingRig();
+    await post(env, "/api/heating/pause", { minutes: 60 });
+    expect((await (await post(env, "/api/heating/boost", { minutes: 30 })).json()) as object).toMatchObject({ settings: { pause_until: null }, state: { on: true, why: "boost" } });
+  });
+  it("turn the heating off, which also ends a pause and refuses another", async () => {
+    const { env } = await heatingRig();
+    await post(env, "/api/heating/pause", { minutes: 60 });
+    expect((await (await post(env, "/api/heating/mode", { mode: "off" })).json()) as object).toMatchObject({ settings: { pause_until: null }, state: { why: "off" } });
+    expect((await post(env, "/api/heating/pause", { minutes: 60 })).status).toBe(400);
+    expect((await post(env, "/api/heating/pause", { minutes: 999 })).status).toBe(400);
+  });
+  it("keep a pause when the settings are saved", async () => {
+    const { env } = await heatingRig();
+    await post(env, "/api/heating/pause", { minutes: 60 });
+    expect((await (await post(env, "/api/heating", settings)).json()) as object).toMatchObject({ state: { why: "pause" } });
+  });
   it("turn the heating off, which also ends a boost", async () => {
     const { env } = await heatingRig();
     await post(env, "/api/heating/boost", { minutes: 30 });

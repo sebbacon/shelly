@@ -10,6 +10,7 @@
 //   POST /api/heating         save the thermostat settings
 //   POST /api/heating/mode    turn the heating off, or back to automatic
 //   POST /api/heating/boost   heat for N minutes regardless
+//   POST /api/heating/pause   stay off for N minutes regardless
 //   POST /api/location        save where the house is, for the outdoor temperature (Open-Meteo)
 //   POST /api/switch          turn a switch on or off by hand (not the boiler's: the thermostat owns that)
 //   POST /api/switch/delay    turn a plug off now and on at midnight UK time, or cancel that
@@ -23,7 +24,7 @@
 // cookie, or HTTP Basic auth with DASHBOARD_PASSWORD.
 
 import { gate, passwordOk } from "./auth";
-import { BadRequest, deviceView, getDevice, homeView, loadHeating, readings, renameDevice, saveHeating, saveLocation, setBoost, setMode } from "./store";
+import { BadRequest, deviceView, getDevice, homeView, loadHeating, readings, renameDevice, saveHeating, saveLocation, setMode, setOverride } from "./store";
 import { recordOutdoor } from "./weather";
 
 export { HomeHub } from "./durable";
@@ -161,7 +162,8 @@ export default {
     if (route === "POST /api/device") return validated(async () => json(await renameDevice(env.DB, await request.json())));
     if (route === "POST /api/heating") return heatingChange(env, async () => saveHeating(env.DB, await request.json()));
     if (route === "POST /api/heating/mode") return heatingChange(env, async () => setMode(env.DB, ((await request.json()) as { mode: unknown }).mode));
-    if (route === "POST /api/heating/boost") return heatingChange(env, async () => setBoost(env.DB, ((await request.json()) as { minutes: unknown }).minutes, new Date()));
+    const override = route.match(/^POST \/api\/heating\/(boost|pause)$/);
+    if (override) return heatingChange(env, async () => setOverride(env.DB, override[1] as "boost" | "pause", ((await request.json()) as { minutes: unknown }).minutes, new Date()));
     if (route === "POST /api/location") return validated(async () => changeLocation(request, env));
     if (route === "POST /api/switch") return manualSwitch(request, env);
     if (route === "POST /api/switch/delay") return delayedStart(request, env);
